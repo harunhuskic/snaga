@@ -10,13 +10,14 @@ export const allergyGroups = [
 const tokens = (text: string) => text.toLocaleLowerCase().split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
 export const unknownAllergies = (profile: Profile) => tokens(profile.allergies).some(t => !allergyGroups.some(g => g.includes(t)));
 export function allowedRecipe(recipe: Recipe, profile: Profile) {
+  if (!['oats','eggs','grah','lentils','chicken','polenta','salad','yogurt','potato'].some(key => recipe.id === `weekly:${key}`) || recipe.ingredients.some(i => !foods.some(f => f.id === i.food.id))) return false;
   if (unknownAllergies(profile)) return false;
   const text = recipe.ingredients.map(i => `${i.food.name} ${i.food.nameBs} ${i.food.allergens}`).join(' ').toLocaleLowerCase();
   if (tokens(profile.dislikes).some(t => text.includes(t))) return false;
   if (tokens(profile.allergies).some(t => allergyGroups.find(g => g.includes(t))!.some(a => text.includes(a)))) return false;
-  if (profile.diet === 'vegetarian' && /chicken|beef|turkey|tuna|sardines|trout/.test(text)) return false;
+  if (profile.diet === 'vegetarian' && /chicken|beef|turkey|tuna|sardines|trout|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(text)) return false;
   // No certification is available for generic meat, so halal suggestions omit it.
-  return !(profile.diet === 'halal' && /chicken|beef|turkey/.test(text));
+  return !(profile.diet === 'halal' && /chicken|beef|turkey|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(text));
 }
 export const shiftDate = (date: string, days: number) => { const d = new Date(`${date}T12:00:00`); d.setDate(d.getDate() + days); return localDate(d); };
 export type PlannedRecipe = { recipe: Recipe; minutes: number; method: [string, string] };
@@ -37,34 +38,48 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
     make('potato', 'Potato and sardine plate / Krompir sa sardinom', 1000, 30, [['potato', 650], ['sardines', 240], ['cabbage', 200]], ['Boil potatoes until tender. Serve with drained canned sardines and sliced cabbage.', 'Skuhajte krompir. Poslužite s ocijeđenom sardinom iz konzerve i narezanim kupusom.']),
   ];
 }
+export function cookingTime(plans: MealPlan[], date: string, recipes: PlannedRecipe[]) {
+  const batches = new Map(plans.filter(p => p.cookDate === date).map(p => [p.batchId, p]));
+  let minutes = 0, unknown = false;
+  for (const batch of batches.values()) {
+    const recipe = recipes.find(r => r.recipe.id === batch.recipe.id);
+    if (recipe) minutes += recipe.minutes;
+    else unknown = true;
+  }
+  return { minutes, unknown };
+}
 export function portionGrams(recipe: Recipe, calories: number) {
   const per100 = recipeFood(recipe).calories;
   return Math.max(50, Math.min(1000, Math.round(calories / Math.max(1, per100) * 100 / 10) * 10));
 }
 export function generateWeek(start: string, profile: Profile, overrides: Food[], existing: MealPlan[] = []): MealPlan[] {
-  const choices = curatedRecipes(overrides).filter(r => r.minutes * profile.meals <= profile.cookingMinutes && allowedRecipe(r.recipe, profile));
-  if (!choices.length) return [];
+  const choices = curatedRecipes(overrides).filter(r => allowedRecipe(r.recipe, profile));
+  const breakfasts = choices.filter(r => ['weekly:oats','weekly:eggs','weekly:yogurt','weekly:polenta'].includes(r.recipe.id));
+  const mains = choices.filter(r => ['weekly:grah','weekly:lentils','weekly:chicken','weekly:potato','weekly:salad'].includes(r.recipe.id));
   const target = nutrition(profile);
   const perMeal = target ? target.calories / profile.meals : null;
-  const sorted = [...choices].sort((a, b) => {
-    const score = (r: Recipe) => { const f = recipeFood(r); const grams = perMeal === null ? r.cookedGrams / 2 : portionGrams(r, perMeal); const cost = (f.pricePerKg ?? 1000) * grams / 1000; const protein = f.protein * grams / 100; return cost + Math.max(0, (target?.protein ?? 0) / profile.meals - protein) * 0.08; };
-    return score(a.recipe) - score(b.recipe);
-  });
+  const slots: MealPlan['meal'][] = profile.meals === 1 ? ['lunch'] : profile.meals === 2 ? ['breakfast','dinner'] : ['breakfast','lunch','dinner',...Array<MealPlan['meal']>(profile.meals-3).fill('snack')];
+  if (!mains.length || (profile.meals > 1 && !breakfasts.length)) return [];
   const result: MealPlan[] = [];
   const occupied = new Set(existing.map(p => p.id));
-  for (let day = 0; day < 7; day++) for (let slot = 0; slot < profile.meals; slot++) {
+  for (let day = 0; day < 7; day++) for (const [slot, meal] of slots.entries()) {
     const date = shiftDate(start, day), id = `plan:${start}:${day}:${slot}`;
     if (occupied.has(id) || existing.some(p => p.date === date && !p.id.startsWith(`plan:${start}:`))) continue;
-    const recipe = sorted[(Math.floor(day / 2) + slot) % Math.min(4, sorted.length)].recipe;
-    const grams = perMeal === null ? recipe.cookedGrams / 2 : portionGrams(recipe, perMeal);
     const cookDay = day - day % 2;
-    const count = cookDay === 6 ? 1 : 2;
-    const batchId = `batch:${start}:${cookDay}:${slot}`;
-    const savedBatch = existing.find(p => p.batchId === batchId);
+    const main = meal === 'lunch' || meal === 'dinner';
+    const pool = main ? mains : breakfasts;
+    // Rotate actual main dishes; time overages remain visible instead of replacing every hot meal with oats.
+    let preferred = pool[(Math.floor(day / 2) + (main ? 0 : slot)) % pool.length];
+    if (!main && (meal === 'snack' || preferred.minutes + mains[Math.floor(day / 2) % mains.length].minutes > profile.cookingMinutes))
+      preferred = pool.reduce((quickest, candidate) => candidate.minutes < quickest.minutes ? candidate : quickest);
+    const grams = perMeal === null ? preferred.recipe.cookedGrams / 2 : portionGrams(preferred.recipe, perMeal);
+    const count = (cookDay === 6 ? 1 : 2) * (main ? slots.filter(m => m === 'lunch' || m === 'dinner').length : 1);
+    const batchId = `batch:${start}:${cookDay}:${main ? 'main' : slot}`;
+    const savedBatch = [...existing, ...result].find(p => p.batchId === batchId);
     if (savedBatch && !allowedRecipe(savedBatch.recipe, profile)) continue;
-    const available = savedBatch ? Math.min(savedBatch.batchGrams / count, batchRemaining(savedBatch, existing)) : grams;
+    const available = savedBatch ? Math.min(savedBatch.batchGrams / count, batchRemaining(savedBatch, [...existing,...result])) : grams;
     if (available <= 0) continue;
-    result.push({ id, date, meal: (['breakfast', 'lunch', 'dinner'] as const)[slot] ?? 'snack', recipe: savedBatch?.recipe ?? recipe, grams: available, batchId, batchGrams: savedBatch?.batchGrams ?? grams * count, cookDate: shiftDate(start, cookDay) });
+    result.push({ id, date, meal, recipe: savedBatch?.recipe ?? preferred.recipe, grams: available, batchId, batchGrams: savedBatch?.batchGrams ?? grams * count, cookDate: shiftDate(start, cookDay) });
   }
   return result;
 }

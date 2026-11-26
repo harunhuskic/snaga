@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mealPlanSchema, profileSchema, recipeFood } from './domain';
-import { allowedRecipe, batchRemaining, curatedRecipes, generateWeek, groceryList, plannedLog, planTotals, portionGrams, resizedPortion, unknownAllergies } from './meal-planner';
+import { allowedRecipe, batchRemaining, cookingTime, curatedRecipes, generateWeek, groceryList, plannedLog, planTotals, portionGrams, resizedPortion, unknownAllergies } from './meal-planner';
 
 const profile = profileSchema.parse({ id:'profile',name:'Test',lang:'en',age:30,height:175,weight:80,sex:'male',goals:['maintain'],activity:'moderate',experience:'beginner',days:3,minutes:45,location:'gym',equipment:['bodyweight'],restrictions:'',allergies:'',dislikes:'',diet:'mixed',budget:80,meals:3,cookingMinutes:90,usualFoods:'',specialNutrition:false,manualCalories:2400,manualProtein:130 });
 const recipe = curatedRecipes()[0].recipe;
@@ -58,6 +58,8 @@ describe('weekly meal planning', () => {
     const chicken=curatedRecipes().find(r=>r.recipe.id==='weekly:chicken')!.recipe;
     expect(allowedRecipe(chicken,{...profile,diet:'vegetarian'})).toBe(false);
     expect(allowedRecipe(chicken,{...profile,diet:'halal'})).toBe(false);
+    expect(allowedRecipe({...recipe,id:'custom:sausage'}, {...profile,diet:'vegetarian'})).toBe(false);
+    expect(allowedRecipe({...recipe,ingredients:[{food:{...recipe.ingredients[0].food,id:'custom:pork',name:'Sausage'},grams:100}]}, profile)).toBe(false);
   });
   it('makes deterministic retry-safe IDs and preserves existing planned dates', () => {
     const week=generateWeek('2026-11-26',profile,[]);
@@ -69,12 +71,23 @@ describe('weekly meal planning', () => {
     week.forEach(p=>expect(mealPlanSchema.safeParse(p).success).toBe(true));
     expect(week.filter(p=>p.date==='2026-11-27').every(p=>p.cookDate==='2026-11-26')).toBe(true);
   });
-  it('respects daily cooking time and does not invent a feasible plan', () => {
-    expect(generateWeek('2026-11-26',{...profile,meals:8,cookingMinutes:5},[])).toEqual([]);
-    const p={...profile,cookingMinutes:30};
-    const week=generateWeek('2026-11-26',p,[]);
-    const minutes=week.filter(row=>row.date==='2026-11-26').reduce((sum,row)=>sum+curatedRecipes().find(r=>r.recipe.id===row.recipe.id)!.minutes,0);
-    expect(minutes).toBeLessThanOrEqual(30);
+  it('keeps actual main dishes and counts cooking batches once with next-day leftovers', () => {
+    const week=generateWeek('2026-11-26',{...profile,cookingMinutes:30},[]);
+    const day=week.filter(p=>p.date==='2026-11-26');
+    const hot=day.filter(p=>p.meal==='lunch'||p.meal==='dinner');
+    expect(hot.every(p=>p.recipe.id==='weekly:grah')).toBe(true);
+    expect(hot[0].batchId).toBe(hot[1].batchId);
+    const batch=week.filter(p=>p.batchId===hot[0].batchId);
+    expect(batch).toHaveLength(4);
+    expect(batchRemaining(hot[0],batch)).toBe(0);
+    expect(cookingTime(day,'2026-11-26',curatedRecipes())).toEqual({minutes:35,unknown:false});
+    expect(cookingTime(week.filter(p=>p.date==='2026-11-27'),'2026-11-27',curatedRecipes())).toEqual({minutes:0,unknown:false});
+    expect(week.some(p=>p.recipe.id==='weekly:chicken')).toBe(true);
+    expect(week.filter(p=>p.meal==='breakfast').every(p=>['weekly:oats','weekly:eggs','weekly:polenta','weekly:yogurt'].includes(p.recipe.id))).toBe(true);
+    expect(cookingTime([{...plan,recipe:{...recipe,id:'custom'}}],plan.date,curatedRecipes()).unknown).toBe(true);
+  });
+  it('fails closed when strict exclusions leave no main dish', () => {
+    expect(generateWeek('2026-11-26',{...profile,dislikes:'beans, lentils, chicken, sardines, chickpeas'},[])).toEqual([]);
   });
   it('logs a stable cooked-food snapshot id that can be deduplicated on retries', () => {
     const first=plannedLog(plan), retry=plannedLog(plan);
