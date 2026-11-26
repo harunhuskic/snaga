@@ -25,20 +25,18 @@ import {
   availableExercises,
   buildProgram,
   previousExercise,
-  readyToProgress,
   type Exercise,
   type ProgramDay,
 } from "./exercises";
+import WorkoutCalendar from "./WorkoutCalendar";
+import {
+  emptySet,
+  nextProposal,
+  repeatWorkout,
+  targetFor,
+} from "./progression";
 
-const newSet = (): WorkoutSet => ({
-  id: uid(),
-  reps: 0,
-  load: 0,
-  seconds: 0,
-  rir: null,
-  warmup: false,
-  done: false,
-});
+const newSet = emptySet;
 export default function Train({
   state,
   lang,
@@ -48,7 +46,9 @@ export default function Train({
 }: ViewProps) {
   const profile = state.profile;
   const t = (en: string, bs: string) => tr(lang, en, bs);
-  const [tab, setTab] = useState<"plan" | "library" | "history">("plan");
+  const [tab, setTab] = useState<"plan" | "calendar" | "library" | "history">(
+    "plan",
+  );
   const [location, setLocation] = useState(profile?.location ?? "home");
   const [query, setQuery] = useState("");
   const [equipment, setEquipment] = useState("all");
@@ -202,39 +202,159 @@ export default function Train({
       setBusy(false);
     }
   };
-  const start = async (day: ProgramDay) => {
-    if (draft && !draft.finishedAt) return;
-    const active = state.workouts.find((s) => !s.finishedAt);
+  const start = async (
+    day: ProgramDay,
+    selectedLocation = location,
+    showPlan = true,
+  ): Promise<string | null> => {
+    const active =
+      (draft && !draft.finishedAt ? draft : null) ??
+      state.workouts.find((s) => !s.finishedAt);
     if (active) {
       setDraft(active);
-      setDirty(false);
       setTab("plan");
-      return;
+      setError(
+        t(
+          "Resume or finish the active workout first. The planned session is unchanged.",
+          "Prvo nastavite ili završite aktivni trening. Planirani trening ostaje nepromijenjen.",
+        ),
+      );
+      return null;
     }
     const next: WorkoutSession = {
       id: uid(),
       date: today(),
       title: lang === "bs" ? day.nameBs : day.name,
-      location,
+      location: selectedLocation,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       notes: "",
       restUntil: null,
-      exercises: day.exercises.map(
-        ({ exercise: e, sets, min, max, rest, rir }) => ({
-          exerciseId: e.id,
-          name: e.name,
-          nameBs: e.nameBs,
-          convention: e.convention,
-          target: `${min}–${max} ${e.timed ? "s" : "reps / pon."} · ${rest}s rest / odmor · ${rir} RIR`,
-          sets: Array.from({ length: sets }, newSet),
-          skipped: false,
-        }),
-      ),
+      exercises: day.exercises.map((plan) => ({
+        exerciseId: plan.exercise.id,
+        name: plan.exercise.name,
+        nameBs: plan.exercise.nameBs,
+        convention: plan.exercise.convention,
+        target: targetFor(plan),
+        sets: nextProposal(state.workouts, plan, profile.loadIncrement, lang)
+          .sets,
+        skipped: false,
+      })),
     };
     setDraft(next);
     setDirty(true);
-    await commitSession(next);
+    setBusy(true);
+    try {
+      await persist(next);
+      setDirty(false);
+      setError("");
+      setStatus(
+        t(
+          "Proposed values only — edit freely and mark each set after doing it.",
+          "Samo predložene vrijednosti — slobodno izmijenite i označite seriju tek nakon izvođenja.",
+        ),
+      );
+      if (showPlan) setTab("plan");
+      return next.id;
+    } catch {
+      setError(
+        t(
+          "Could not save the new workout. Retry saving before leaving.",
+          "Novi trening nije spremljen. Ponovite spremanje prije izlaska.",
+        ),
+      );
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const repeat = async (source: WorkoutSession) => {
+    const active =
+      (draft && !draft.finishedAt ? draft : null) ??
+      state.workouts.find((s) => !s.finishedAt);
+    if (active) {
+      setDraft(active);
+      setTab("plan");
+      setError(
+        t(
+          "Finish or resume the active workout before repeating.",
+          "Završite ili nastavite aktivni trening prije ponavljanja.",
+        ),
+      );
+      return;
+    }
+    const compatible = availableExercises(profile, location);
+    const missing = source.exercises.filter(
+      (e) =>
+        !compatible.some(
+          (a) => a.id === e.exerciseId && a.convention === e.convention,
+        ),
+    );
+    const next = repeatWorkout(source);
+    next.location = location;
+    const adaptations: string[] = [];
+    next.exercises = next.exercises.flatMap((entry) => {
+      if (
+        compatible.some(
+          (e) => e.id === entry.exerciseId && e.convention === entry.convention,
+        )
+      )
+        return [entry];
+      const original = exercises.find((e) => e.id === entry.exerciseId);
+      const replacement =
+        original &&
+        compatible.find(
+          (e) => e.pattern === original.pattern && e.timed === original.timed,
+        );
+      adaptations.push(
+        `${exerciseName(entry, lang)} → ${replacement ? exerciseName(replacement, lang) : t("omitted — no compatible movement", "izostavljeno — nema kompatibilnog pokreta")}`,
+      );
+      return replacement
+        ? [
+            {
+              ...entry,
+              exerciseId: replacement.id,
+              name: replacement.name,
+              nameBs: replacement.nameBs,
+              convention: replacement.convention,
+              target: targetFor({
+                exercise: replacement,
+                sets: entry.sets.length,
+                min: replacement.timed ? 20 : 8,
+                max: replacement.timed ? 40 : 12,
+                rest: 120,
+                rir: 3,
+              }),
+              sets: entry.sets.map(() => newSet()),
+            },
+          ]
+        : [];
+    });
+    if (!next.exercises.length) {
+      setError(
+        t(
+          "No compatible movements. Update equipment or use the current program.",
+          "Nema kompatibilnih pokreta. Ažurirajte opremu ili koristite trenutni program.",
+        ),
+      );
+      return;
+    }
+    if (
+      missing.length &&
+      !window.confirm(
+        `${t("Equipment from this historical workout is unavailable at the selected location. Accept these compatible alternatives? Replacements start blank; omitted movements mean this is not the full historical workout.", "Oprema iz ovog historijskog treninga nije dostupna na odabranoj lokaciji. Prihvatiti ove kompatibilne zamjene? Zamjene počinju prazne; izostavljeni pokreti znače da ovo nije puni historijski trening.")}\n\n${adaptations.join("\n")}`,
+      )
+    )
+      return;
+    setDraft(next);
+    setDirty(true);
+    await commitSession(
+      next,
+      t(
+        "Repeated with proposed values only. No sets are completed.",
+        "Ponovljeno samo s predloženim vrijednostima. Nijedna serija nije završena.",
+      ),
+    );
     setTab("plan");
   };
   const deleteSession = async (session: WorkoutSession) => {
@@ -292,7 +412,7 @@ export default function Train({
         className="tabs"
         aria-label={t("Training sections", "Sekcije treninga")}
       >
-        {(["plan", "library", "history"] as const).map((key) => (
+        {(["plan", "calendar", "library", "history"] as const).map((key) => (
           <button
             key={key}
             className={`chip ${tab === key ? "active" : ""}`}
@@ -300,9 +420,11 @@ export default function Train({
           >
             {key === "plan"
               ? t("My program", "Moj program")
-              : key === "library"
-                ? t("Exercise library", "Biblioteka vježbi")
-                : t("Session history", "Historija treninga")}
+              : key === "calendar"
+                ? t("Calendar", "Kalendar")
+                : key === "library"
+                  ? t("Exercise library", "Biblioteka vježbi")
+                  : t("Session history", "Historija treninga")}
           </button>
         ))}
       </nav>
@@ -408,16 +530,23 @@ export default function Train({
                 draft,
                 entry.exerciseId,
               );
-              const maxReps = Number(entry.target.match(/–(\d+)/)?.[1]);
-              const progress =
-                !!exercise &&
-                !exercise.timed &&
-                readyToProgress(
-                  state.workouts.filter((s) => s.startedAt < draft.startedAt),
-                  entry.exerciseId,
-                  entry.convention,
-                  entry.target,
-                  maxReps,
+              const plan = buildProgram(profile, draft.location)
+                .flatMap((day) => day.exercises)
+                .find(
+                  (p) =>
+                    p.exercise.id === entry.exerciseId &&
+                    p.exercise.convention === entry.convention &&
+                    targetFor(p) === entry.target,
+                );
+              const proposal =
+                plan &&
+                nextProposal(
+                  state.workouts.filter(
+                    (s) => s.id !== draft.id && s.startedAt < draft.startedAt,
+                  ),
+                  plan,
+                  profile.loadIncrement,
+                  lang,
                 );
               return (
                 <article
@@ -464,11 +593,12 @@ export default function Train({
                         .join(" · ")}
                     </p>
                   )}
-                  {progress && (
+                  {proposal && !draft.finishedAt && (
                     <p className="notice">
+                      {proposal.explanation}{" "}
                       {t(
-                        "Both last comparable sessions reached the top of the rep range with at least 2 reps in reserve. Consider the smallest available load increase; return to the lower rep target.",
-                        "Oba prethodna uporediva treninga dostigla su vrh raspona s najmanje 2 ponavljanja u rezervi. Razmotrite najmanje dostupno povećanje težine; vratite se donjoj granici ponavljanja.",
+                        "Values are proposals, not completed work.",
+                        "Vrijednosti su prijedlozi, ne završen rad.",
                       )}
                     </p>
                   )}
@@ -805,6 +935,33 @@ export default function Train({
           </fieldset>
         </section>
       )}
+      <div hidden={tab !== "calendar"}>
+        <WorkoutCalendar
+          state={state}
+          lang={lang}
+          save={save}
+          remove={remove}
+          notify={notify}
+          busy={busy || dirty}
+          startDay={async (index, selectedLocation) => {
+            const day = buildProgram(profile, selectedLocation)[index];
+            return day ? start(day, selectedLocation, false) : null;
+          }}
+          resume={(session) => {
+            if (dirty) {
+              setError(
+                t(
+                  "Save changes before switching.",
+                  "Spremite izmjene prije promjene.",
+                ),
+              );
+              return;
+            }
+            setDraft(session);
+            setTab("plan");
+          }}
+        />
+      </div>
       {tab === "plan" && (
         <>
           <section className="panel stack">
@@ -830,6 +987,59 @@ export default function Train({
                 ))}
               </div>
             </div>
+            <form
+              className="row wrap"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = Number(
+                  new FormData(event.currentTarget).get("increment"),
+                );
+                if (!Number.isFinite(value) || value < 0.25 || value > 20)
+                  return;
+                setBusy(true);
+                void save("profile", { ...profile, loadIncrement: value })
+                  .then(() =>
+                    notify(
+                      t("Load increment saved", "Povećanje težine spremljeno"),
+                    ),
+                  )
+                  .catch(() =>
+                    setError(
+                      t(
+                        "Could not save the increment.",
+                        "Povećanje nije spremljeno.",
+                      ),
+                    ),
+                  )
+                  .finally(() => setBusy(false));
+              }}
+            >
+              <label className="field">
+                {t(
+                  "Available total load increase (kg)",
+                  "Dostupno ukupno povećanje (kg)",
+                )}
+                <input
+                  key={profile.loadIncrement}
+                  name="increment"
+                  type="number"
+                  min="0.25"
+                  max="20"
+                  step="0.25"
+                  required
+                  defaultValue={profile.loadIncrement ?? 2.5}
+                />
+              </label>
+              <button className="btn secondary" disabled={busy}>
+                {t("Save increment", "Spremi povećanje")}
+              </button>
+              <small>
+                {t(
+                  "Pairs: half per dumbbell. Single dumbbell, barbell and machine: full increment. No kg increase for bands, bodyweight or timed work.",
+                  "Par: pola po bučici. Jedna bučica, šipka i sprava: cijelo povećanje. Bez povećanja kg za trake, vlastitu težinu ili vremenske serije.",
+                )}
+              </small>
+            </form>
             <p>
               {t(
                 "Built around your selected equipment, experience and available days. Not a copied coach program. Location does not add equipment: update your profile if your setup changes.",
@@ -1114,6 +1324,18 @@ export default function Train({
                     </p>
                   </div>
                   <div className="row">
+                    {session.finishedAt && (
+                      <button
+                        className="btn small secondary"
+                        disabled={busy || dirty}
+                        onClick={() => void repeat(session)}
+                      >
+                        {t(
+                          "Repeat as new · proposals",
+                          "Ponovi kao novi · prijedlozi",
+                        )}
+                      </button>
+                    )}
                     <button
                       className="btn small"
                       disabled={busy}
@@ -1190,47 +1412,30 @@ export default function Train({
                 "Krećite se kontrolisano, dišite i koristite bezbolan opseg. Stanite pri oštrom bolu, vrtoglavici ili nelagodi u prsima. Provjerite opremu i postavke sprava; pitajte osoblje ako niste sigurni.",
               )}
             </p>
-            <a
-              className="btn secondary"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={detail.video}
-            >
-              {detail.videoTitle
-                ? t(
-                    "Watch official technique video",
-                    "Pogledaj zvanični video tehnike",
-                  )
-                : t(
-                    "Search YouTube: Jeff Nippard technique",
-                    "Pretraži YouTube: Jeff Nippard tehnika",
-                  )}{" "}
-              ↗
-            </a>
-            {detail.videoTitle ? (
+            {detail.video ? (
               <>
+                <a
+                  className="btn secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={detail.video}
+                >
+                  {detail.videoTitle} ↗
+                </a>
                 <p className="muted">
-                  Jeff Nippard · {detail.videoTitle}
+                  {detail.videoCreator} · {detail.videoTitle}
                   <br />
                   {t(
-                    "Public official upload; no affiliation or paid content. Internet access required.",
-                    "Javna zvanična objava; bez povezanosti ili plaćenog sadržaja. Potreban internet.",
+                    "Public technique reference; no affiliation or paid content. Internet access required.",
+                    "Javni izvor tehnike; bez povezanosti ili plaćenog sadržaja. Potreban internet.",
                   )}
                 </p>
-                {detail.id === "db-rdl" && (
-                  <p className="notice">
-                    {t(
-                      "The video demonstrates a BARBELL Romanian deadlift. The hip hinge applies, but hold dumbbells at your sides as described above; the setup is not identical.",
-                      "Video prikazuje rumunsko mrtvo dizanje ŠIPKOM. Pokret iz kukova je primjenjiv, ali bučice držite uz tijelo prema gornjim uputama; postavka nije identična.",
-                    )}
-                  </p>
-                )}
               </>
             ) : (
-              <p className="muted">
+              <p className="notice">
                 {t(
-                  "Search results may include other creators. Choose the official Jeff Nippard channel; this is a search reference, not an individually verified video. External video requires internet access.",
-                  "Rezultati mogu uključiti druge autore. Odaberite zvanični kanal Jeff Nippard; ovo je referenca pretrage, ne pojedinačno provjeren videozapis. Za video je potreban internet.",
+                  "No individually verified video is available for this exact exercise. Follow the technique cues or ask a qualified coach.",
+                  "Nema pojedinačno provjerenog videa za ovu tačnu vježbu. Pratite upute za tehniku ili pitajte kvalifikovanog trenera.",
                 )}
               </p>
             )}

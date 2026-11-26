@@ -26,9 +26,11 @@ Deploy the generated `dist/` directory to a static **HTTPS** host at the domain 
 - Four-step onboarding: goals, profile, experience, schedule, separate home/gym equipment, food preferences, allergies and weekly BAM budget. Valid setup drafts survive reload in the same tab. All profile settings are editable.
 - Equipment-aware original 2–6-day programs; strength-oriented rep ranges and shorter rotating mini-sessions for short time budgets. Written restrictions require your own qualified review, not automated injury interpretation.
 - 42 bilingual exercise guides, public technique references, substitutions, saved set logs, warm-ups, optional RIR, rest deadlines, session resumption/history and conservative progression suggestions.
-- Everyday ingredients and Bosnian dishes; food diary, corrections, saved recipes using cooked batch yield, custom foods and explicit barcode-number lookup through Open Food Facts. A camera scanner is not included.
-- Illustrative budget ingredient suggestions and a temporary shopping list. They are not a nutritionally complete meal plan or live supermarket prices. Verify allergens and package labels yourself.
-- Weight/waist entries, seven-day averages of actual weigh-ins, exercise load records and workout counts.
+- Everyday ingredients and Bosnian dishes; food diary, corrections, cooked-yield recipes, saved favourites, explicit barcode entry and permission-controlled camera decoding through ZXing. Images stay on the device; only the decoded barcode is sent for an Open Food Facts lookup.
+- Persistent seven-day meal plans with editable portions, original recipe instructions, batch leftovers, grocery aggregation and editable illustrative BAM prices. Daily cooking-time, calorie/protein shortfalls and budget overages are disclosed, not hidden. Verify allergens and package labels yourself.
+- Weight/waist entries, weight trends, comparable strength changes and a combined progress view. Weekly check-ins require confirmed complete food days and enough distinct weigh-ins before offering an explicitly accepted target change.
+- Flexible workout calendar, missed-session rescheduling, location changes, saved-workout repeat and concrete next-session proposals that are never marked completed automatically.
+- Configurable in-app and exported phone-calendar reminders, plus optional private Web Push delivery code. See `REMINDERS.md`; no background delivery is active until its server is configured.
 - IndexedDB persistence, validated JSON backup/export and non-overwriting restore, including recovery from the first-run screen.
 - Optional authenticated cloud synchronization, conflict decisions, tombstones, idempotent operations, account isolation and confirmed account deletion.
 - Installable production PWA, cached app shell/fonts and safe update prompt. Light/dark appearance follows your operating system.
@@ -39,6 +41,7 @@ Local-only mode works without any environment configuration. The header and Sett
 
 1. Create a Supabase project in a region you accept. Review current terms, costs, backup retention and privacy requirements yourself.
 2. In its SQL editor, run `supabase/schema.sql` as `postgres`.
+   The updated SQL adds new journal kinds and owner-bound write/delete RPC signatures. Upgrade SQL and frontend together; do not leave an old installed app writing against changed RPCs. Follow `PHONE_TESTING.md` for real-device acceptance.
 3. Enable email authentication and configure reliable email delivery. In Auth URL settings, set the deployed Site URL and allow the exact local/deployed redirect URLs you intend to use.
 4. Copy `.env.example` to `.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to your project URL and **public anon/publishable key**. These values are public frontend configuration. Never use a service-role key.
 5. Restart the dev server or rebuild and redeploy after changing build-time variables.
@@ -71,9 +74,9 @@ Training templates, cues and local food descriptions are original. No paid Jeff 
 - https://www.youtube.com/@JeffNippard
 - https://www.youtube.com/@NovakSudarOfficial
 - https://www.youtube.com/watch?v=VL5Ab0T07e4 (conventional deadlift)
-- https://www.youtube.com/watch?v=_oyxCn2iSjU (Romanian deadlift; dumbbell adaptations are labelled)
+- https://www.youtube.com/watch?v=_oyxCn2iSjU (barbell Romanian deadlift)
 
-Other exercise references are explicitly labelled YouTube searches, not individually verified demonstrations. Content availability and correctness must be reviewed before treating this as a coached program.
+Technique links and exact movement/equipment provenance are recorded in `VIDEO_SOURCES.md`. Search-result buttons are not presented as exercise demonstrations. Metadata verification does not mean medical validation, and external video availability can change.
 
 Built-in foods and prices are **illustrative generic estimates**, not a verified nutrition database or current Bosnian prices. Homemade dishes vary. Custom foods and recipes let you use your own labels and quantities. Open Food Facts lookups are user-triggered community data; review their [data licensing](https://world.openfoodfacts.org/data) before redistributing a derived public database. Unknown fibre remains unknown rather than zero.
 
@@ -81,7 +84,7 @@ Adult energy targets use the [Mifflin–St Jeor equation](https://pubmed.ncbi.nl
 
 Goals are multi-select in onboarding and profile settings. Strength affects compound rep ranges; fat loss keeps effort conservative. For calories, weight maintenance takes precedence (no adjustment); otherwise fat loss uses −300 kcal, or −150 when combined with muscle building. Without fat loss/maintenance, muscle uses +150 and strength alone +100. Manual targets still take precedence. Existing single-goal profiles/backups migrate to a one-item `goals` array; completed workouts and food entries are unchanged.
 
-Adaptive calorie coaching and automatic interpretation of written medical restrictions are not implemented. No AI photo-based meal estimation, smartwatch integration, social features, camera barcode scanning or app-store distribution. No paid API is necessary, but cloud/email/hosting costs depend on provider plans and usage.
+Weekly target reviews are conservative suggestions, not a proprietary metabolism model: require 14 user-confirmed complete food days, at least three distinct weigh-in days per week, tolerable fatigue/hunger and no recent accepted change. Edited food days become incomplete. Suggestions are at most 100 kcal, subject to the calorie guard, and require explicit acceptance. Medical restrictions are not interpreted automatically. No AI meal-photo guesses, smartwatch integration, social feed or app-store binary. Hosting/email/cloud costs depend on provider plans.
 
 Fonts are self-hosted Fontsource packages (Barlow Condensed and Source Sans 3), with their bundled license files; no Google Fonts network request at runtime. There are no advertising or analytics integrations.
 
@@ -93,7 +96,8 @@ Live Supabase authentication, two-device synchronization, RLS against a deployed
 
 ### Observed locally on 2026-11-26
 
-- All 23 Vitest tests passed after multiple-goal support, including legacy profile/backup migration, combined recommendations and storage-failure guards. TypeScript and the updated production PWA build passed.
+- Automated checks cover complete-day invalidation, conservative weekly review guards, batch grocery quantities, camera cleanup, progression/repeat reset invariants, calendar linkage, real IndexedDB persistence with a simulated cloud boundary, and cloud request deadlines. These are not a substitute for live deployed Supabase acceptance.
+- Final integrated verification: all 70 Vitest tests passed; TypeScript and the production PWA build passed. The superseded boolean progression helper and its two tests were removed in favour of the concrete progression/repeat suite.
 - Browser journeys verified workout persistence/completion, a 250 g grah entry, cooked-recipe yield, weigh-ins, Bosnian localization, setup resumption and actual first-run backup recovery.
 - Mobile browser viewport at 390 px had no horizontal document overflow.
 - The production service worker controlled the page and reopened onboarding with the browser network set offline.
@@ -102,3 +106,7 @@ Live Supabase authentication, two-device synchronization, RLS against a deployed
 - Browser-storage open/read failures show a dedicated retry screen instead of onboarding; journal writes remain locked until a reload successfully reads storage.
 - A browser fault-injection check confirmed that unavailable IndexedDB shows no onboarding form; reopening normally preserved the existing weight and journal.
 - Mobile-browser goal checks verified all three muscle/fat-loss/strength selections persist after reload, empty selections are blocked, and existing food/workout/weight history remains unchanged.
+- New browser journeys verified a generated seven-day plan and its grocery totals, planned-portion diary logging, saved favourites, invalidation of complete-day confirmation after new food, weekly check-in persistence, movable calendar/location persistence, linked completion, repeat reset, direct dumbbell-RDL video link, reminder preferences and actual `.ics` export.
+- Camera-denied fallback was observed; successful camera decoding still needs actual camera/phone testing.
+- Exporting the expanded journal and restoring it in the production app retained meal plans and reminder settings, then reopened offline.
+- The reminder Edge Function passed Deno type checking and local HTTP checks (401 without authorization; 503 with authorization but missing server configuration). No live push was sent.

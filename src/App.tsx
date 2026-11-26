@@ -33,6 +33,9 @@ import Train from "./Train";
 import FoodView from "./Food";
 import { useFitnessStore } from "./store";
 import type { FitnessStore } from "./store";
+import WeeklyCheckIn, { ProgressSummary } from "./WeeklyCheckIn";
+import Reminders from "./Reminders";
+import { dueReminders } from "./reminder-utils";
 import {
   foodName,
   localDate,
@@ -166,9 +169,10 @@ function Today({
     d.setDate(d.getDate() + i);
     return {
       date: localDate(d),
-      label: lang === "bs"
-        ? ["ned", "pon", "uto", "sri", "čet", "pet", "sub"][d.getDay()]
-        : new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(d),
+      label:
+        lang === "bs"
+          ? ["ned", "pon", "uto", "sri", "čet", "pet", "sub"][d.getDay()]
+          : new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(d),
     };
   });
   const completed = state.workouts.filter(
@@ -178,10 +182,23 @@ function Today({
     b.date.localeCompare(a.date),
   )[0];
   const active = state.workouts.find((w) => !w.finishedAt);
+  const reminder = state.preferences
+    ? dueReminders(
+        state.preferences,
+        state.schedules,
+        state.measurements.map((entry) => entry.date),
+        new Date(),
+      )
+    : null;
   const now = new Date();
-  const dateLabel = lang === "bs"
-    ? `${["nedjelja", "ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota"][now.getDay()]}, ${now.getDate()}. ${["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"][now.getMonth()]}`
-    : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(now);
+  const dateLabel =
+    lang === "bs"
+      ? `${["nedjelja", "ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota"][now.getDay()]}, ${now.getDate()}. ${["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"][now.getMonth()]}`
+      : new Intl.DateTimeFormat("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        }).format(now);
   return (
     <>
       <div className="page-heading">
@@ -206,6 +223,27 @@ function Today({
           {t("Your journal", "Tvoj dnevnik")}
         </button>
       </div>
+      {reminder && reminder.due.length > 0 && (
+        <div className="notice row wrap" role="status">
+          <CalendarDays size={18} />
+          <span>
+            {reminder.due.includes("training")
+              ? t(
+                  "A planned workout is waiting today.",
+                  "Danas te čeka planirani trening.",
+                )
+              : t("Today is your weigh-in day.", "Danas je dan za mjerenje.")}
+          </span>
+          <button
+            className="text-button"
+            onClick={() =>
+              setTab(reminder.due.includes("training") ? "train" : "progress")
+            }
+          >
+            {t("Open journal", "Otvori dnevnik")} ↗
+          </button>
+        </div>
+      )}
       <div className="dashboard-grid">
         <section className="workout-hero">
           <div className="hero-content">
@@ -577,6 +615,14 @@ function Progress({ state, lang, save, remove, notify }: ViewProps) {
           </p>
         </div>
       </div>
+      <ProgressSummary state={state} lang={lang} />
+      <WeeklyCheckIn
+        state={state}
+        lang={lang}
+        save={save}
+        remove={remove}
+        notify={notify}
+      />
       <div className="stats-grid">
         <div className="panel stat">
           <span className="stat-label">
@@ -1197,6 +1243,14 @@ function SettingsView({
             )}
           </p>
         </section>
+        <Reminders
+          state={store.state}
+          lang={lang}
+          save={store.save}
+          remove={store.remove}
+          notify={notify}
+          userId={store.cloud.userId}
+        />
         <section className="panel privacy-panel">
           <h2>{t("Privacy & limitations", "Privatnost i ograničenja")}</h2>
           <p>
@@ -1368,13 +1422,19 @@ function FitnessApp() {
   if (store.storageFailed)
     return (
       <main className="fatal">
-        <h1>{t("Your journal could not be read", "Dnevnik se ne može pročitati")}</h1>
+        <h1>
+          {t("Your journal could not be read", "Dnevnik se ne može pročitati")}
+        </h1>
         <p role="alert">{store.error}</p>
-        <p>{t(
-          "Browser storage is unavailable or contains unreadable data. No data was cleared. We will not create a replacement journal. Retry after checking browser storage permissions.",
-          "Podaci preglednika nisu dostupni ili se ne mogu pročitati. Ništa nije obrisano. Nećemo napraviti zamjenski dnevnik. Provjeri dozvole preglednika i pokušaj ponovo."
-        )}</p>
-        <button className="btn primary" onClick={() => location.reload()}>{t("Retry", "Pokušaj ponovo")}</button>
+        <p>
+          {t(
+            "Browser storage is unavailable or contains unreadable data. No data was cleared. We will not create a replacement journal. Retry after checking browser storage permissions.",
+            "Podaci preglednika nisu dostupni ili se ne mogu pročitati. Ništa nije obrisano. Nećemo napraviti zamjenski dnevnik. Provjeri dozvole preglednika i pokušaj ponovo.",
+          )}
+        </p>
+        <button className="btn primary" onClick={() => location.reload()}>
+          {t("Retry", "Pokušaj ponovo")}
+        </button>
       </main>
     );
   if (
@@ -1394,20 +1454,56 @@ function FitnessApp() {
   if (!store.state.profile || editing)
     return (
       <>
-        {!store.state.profile && !store.cloud.userEmail && store.cloud.configured && (
-          <form className="account-import row wrap" onSubmit={async event => {
-            event.preventDefault(); setLoginPending(true); setToast("");
-            try { await store.cloud.signIn(loginEmail); setToast(t("Check your email for the sign-in link.", "Provjeri e-mail za link za prijavu.")); }
-            catch (cause) { setToast(cause instanceof Error ? cause.message : String(cause)); }
-            finally { setLoginPending(false); }
-          }}>
-            <strong>{t("Already have a journal?", "Već imaš dnevnik?")}</strong>
-            <label className="field">Email<input type="email" required autoComplete="email" value={loginEmail} onChange={event => setLoginEmail(event.target.value)}/></label>
-            <button className="btn primary" disabled={loginPending}>{loginPending ? t("Sending…", "Slanje…") : t("Send sign-in link", "Pošalji link za prijavu")}</button>
-          </form>
-        )}
+        {!store.state.profile &&
+          !store.cloud.userEmail &&
+          store.cloud.configured && (
+            <form
+              className="account-import row wrap"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setLoginPending(true);
+                setToast("");
+                try {
+                  await store.cloud.signIn(loginEmail);
+                  setToast(
+                    t(
+                      "Check your email for the sign-in link.",
+                      "Provjeri e-mail za link za prijavu.",
+                    ),
+                  );
+                } catch (cause) {
+                  setToast(
+                    cause instanceof Error ? cause.message : String(cause),
+                  );
+                } finally {
+                  setLoginPending(false);
+                }
+              }}
+            >
+              <strong>
+                {t("Already have a journal?", "Već imaš dnevnik?")}
+              </strong>
+              <label className="field">
+                Email
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={loginEmail}
+                  onChange={(event) => setLoginEmail(event.target.value)}
+                />
+              </label>
+              <button className="btn primary" disabled={loginPending}>
+                {loginPending
+                  ? t("Sending…", "Slanje…")
+                  : t("Send sign-in link", "Pošalji link za prijavu")}
+              </button>
+            </form>
+          )}
         {!store.state.profile && (store.error || toast) && (
-          <div className="notice account-import" role="status">{store.error || toast}</div>
+          <div className="notice account-import" role="status">
+            {store.error || toast}
+          </div>
         )}
         {!store.state.profile && store.cloud.userEmail && (
           <section className="account-import stack">

@@ -1,4 +1,5 @@
 import { type Profile, type Lang, type WorkoutSession, tr } from "./domain";
+import { videoGuides } from "./video-guides";
 
 export type Pattern =
   | "squat"
@@ -19,8 +20,9 @@ export interface Exercise {
   cueBs: string;
   timed: boolean;
   convention: string;
-  video: string;
+  video?: string;
   videoTitle?: string;
+  videoCreator?: string;
 }
 const catalogue: [
   string,
@@ -413,20 +415,6 @@ const catalogue: [
     "Ručke podesite na ugodnu visinu; leđa su oslonjena, ne forsirajte donji opseg.",
   ],
 ];
-const verifiedVideos: Record<string, { url: string; title: string }> = {
-  "bb-rdl": {
-    url: "https://www.youtube.com/watch?v=_oyxCn2iSjU",
-    title: "HOW TO DO ROMANIAN DEADLIFTS",
-  },
-  "db-rdl": {
-    url: "https://www.youtube.com/watch?v=_oyxCn2iSjU",
-    title: "HOW TO DO ROMANIAN DEADLIFTS",
-  },
-  "bb-deadlift": {
-    url: "https://www.youtube.com/watch?v=VL5Ab0T07e4",
-    title: "Conventional deadlift — Jeff Nippard",
-  },
-};
 export const exercises: Exercise[] = catalogue.map(
   ([id, name, nameBs, equipment, pattern, cue, cueBs, timed]) => ({
     id,
@@ -456,10 +444,9 @@ export const exercises: Exercise[] = catalogue.map(
             : equipment === "bands"
               ? "kg = 0; record band in notes / kg = 0; traku upišite u bilješke"
               : "Displayed machine kg / kg prikazani na spravi",
-    video:
-      verifiedVideos[id]?.url ??
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(`Jeff Nippard ${name} technique`)}`,
-    videoTitle: verifiedVideos[id]?.title,
+    video: videoGuides[id]?.url,
+    videoTitle: videoGuides[id]?.title,
+    videoCreator: videoGuides[id]?.creator,
   }),
 );
 export const exerciseName = (
@@ -671,45 +658,4 @@ export function previousExercise(
       ),
     )
     .at(0);
-}
-// Only actual, comparable work sets at a recorded effort qualify; never infer strength from an empty log.
-export function readyToProgress(
-  sessions: WorkoutSession[],
-  exerciseId: string,
-  convention: string,
-  target: string,
-  maxReps: number,
-): boolean {
-  const records = sessions
-    .filter((s) => s.finishedAt)
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-    .flatMap((s) => {
-      const entry = s.exercises.find(
-        (e) => e.exerciseId === exerciseId && !e.skipped,
-      );
-      return entry ? [entry] : [];
-    })
-    .slice(0, 2);
-  if (
-    records.length !== 2 ||
-    records.some((e) => e.convention !== convention || e.target !== target)
-  )
-    return false;
-  const sets = records.map((e) => e.sets.filter((s) => !s.warmup));
-  return (
-    sets[0].length >= 2 &&
-    sets[0].length === sets[1].length &&
-    sets.every((group) =>
-      group.every(
-        (s) =>
-          s.done &&
-          s.seconds === 0 &&
-          s.load > 0 &&
-          s.reps >= maxReps &&
-          s.rir !== null &&
-          s.rir >= 2 &&
-          s.load === sets[0][0].load,
-      ),
-    )
-  );
 }

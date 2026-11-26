@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type Profile, type WorkoutSession } from "./domain";
+import { type Profile } from "./domain";
 import {
   availableExercises,
   buildProgram,
   exercises,
-  readyToProgress,
 } from "./exercises";
 
 const profile: Profile = {
@@ -34,35 +33,6 @@ const profile: Profile = {
   manualCalories: null,
   manualProtein: null,
 };
-const session = (id: string): WorkoutSession => ({
-  id,
-  date: "2026-11-26",
-  title: "Training",
-  location: "home",
-  startedAt: `2026-11-${id}T10:00:00.000Z`,
-  finishedAt: `2026-11-${id}T11:00:00.000Z`,
-  notes: "",
-  restUntil: null,
-  exercises: [
-    {
-      exerciseId: "db-floor",
-      name: "Floor press",
-      nameBs: "Potisak",
-      convention: "kg each",
-      target: "8–12",
-      skipped: false,
-      sets: [1, 2].map((index) => ({
-        id: `${id}-${index}`,
-        reps: 12,
-        load: 10,
-        seconds: 0,
-        rir: 2,
-        warmup: false,
-        done: true,
-      })),
-    },
-  ],
-});
 
 describe("equipment-aware original training programs", () => {
   it("keeps home and gym inventories separate, excludes machines at home and supports legacy equipment", () => {
@@ -149,63 +119,6 @@ describe("equipment-aware original training programs", () => {
   });
 });
 
-describe("conservative progression from actual comparable work", () => {
-  it("requires two distinct completed sessions, not two entries from one session", () => {
-    expect(
-      readyToProgress(
-        [session("25"), session("26")],
-        "db-floor",
-        "kg each",
-        "8–12",
-        12,
-      ),
-    ).toBe(true);
-    const duplicate = session("26");
-    duplicate.exercises.push(structuredClone(duplicate.exercises[0]));
-    expect(
-      readyToProgress([duplicate], "db-floor", "kg each", "8–12", 12),
-    ).toBe(false);
-  });
-  it("rejects unfinished, warmup-only, failed, unmatched-load, unknown-effort and changed-target logs", () => {
-    for (const mutate of [
-      (s: WorkoutSession) => {
-        s.finishedAt = null;
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].sets.forEach((set) => {
-          set.warmup = true;
-        });
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].sets[0].done = false;
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].sets[0].load = 12;
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].sets[0].rir = null;
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].target = "4–6";
-      },
-      (s: WorkoutSession) => {
-        s.exercises[0].sets[0].reps = 11;
-      },
-    ]) {
-      const changed = session("26");
-      mutate(changed);
-      expect(
-        readyToProgress(
-          [session("25"), changed],
-          "db-floor",
-          "kg each",
-          "8–12",
-          12,
-        ),
-      ).toBe(false);
-    }
-  });
-});
 
 it("retains strength prescriptions and fat-loss effort when muscle, fat loss and strength are selected together", () => {
   const program = buildProgram(

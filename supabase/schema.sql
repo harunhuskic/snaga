@@ -4,7 +4,7 @@ begin;
 
 create table if not exists public.journal_records (
   owner_id uuid not null references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('profile','workout','foodLog','recipe','food','measurement')),
+  kind text not null,
   id text not null check (length(id) between 1 and 120),
   data jsonb,
   revision bigint not null check (revision > 0 and revision <= 9007199254740991),
@@ -12,6 +12,14 @@ create table if not exists public.journal_records (
   check (kind <> 'profile' or id = 'profile'),
   check (data is null or (jsonb_typeof(data) = 'object' and data->>'id' = id and length(data::text) <= 2097152))
 );
+-- CREATE IF NOT EXISTS does not upgrade constraints on an existing installation.
+alter table public.journal_records drop constraint if exists journal_records_kind_check;
+alter table public.journal_records add constraint journal_records_kind_check
+  check (kind in ('profile','workout','foodLog','recipe','food','measurement',
+    'schedule','favorite','mealPlan','dayReview','checkIn','preferences'));
+alter table public.journal_records drop constraint if exists journal_records_preferences_check;
+alter table public.journal_records add constraint journal_records_preferences_check
+  check (kind <> 'preferences' or id = 'preferences');
 create table if not exists public.journal_operations (
   owner_id uuid not null references auth.users(id) on delete cascade,
   op_id uuid not null,
@@ -33,8 +41,10 @@ revoke all on table public.journal_operations from public, anon, authenticated;
 grant select on table public.journal_records to authenticated;
 
 -- Only this RPC may write records: direct REST writes cannot bypass revision checks.
+-- Remove obsolete unbound signatures; deploy this migration with the updated frontend.
+drop function if exists public.apply_record(text,text,jsonb,bigint,uuid);
 create or replace function public.apply_record(
-  p_kind text, p_id text, p_data jsonb, p_expected_revision bigint, p_op_id uuid
+  p_kind text, p_id text, p_data jsonb, p_expected_revision bigint, p_op_id uuid, p_owner_id uuid
 ) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -46,9 +56,11 @@ declare
   result jsonb;
 begin
   if actor is null then raise exception 'Authentication required' using errcode = '28000'; end if;
-  if p_kind is null or p_kind not in ('profile','workout','foodLog','recipe','food','measurement')
+  if p_owner_id is distinct from actor then raise exception 'Account changed' using errcode = '28000'; end if;
+  if p_kind is null or p_kind not in ('profile','workout','foodLog','recipe','food','measurement','schedule','favorite','mealPlan','dayReview','checkIn','preferences')
     or p_id is null or length(p_id) not between 1 and 120
     or (p_kind = 'profile' and p_id <> 'profile')
+    or (p_kind = 'preferences' and p_id <> 'preferences')
     or p_op_id is null or p_expected_revision is null or p_expected_revision < 0 or p_expected_revision >= 9007199254740991
     or (p_data is not null and (jsonb_typeof(p_data) <> 'object' or p_data->>'id' is distinct from p_id or length(p_data::text) > 2097152))
   then raise exception 'Invalid journal operation' using errcode = '22023'; end if;
@@ -78,24 +90,26 @@ begin
   return result;
 end;
 $$;
-alter function public.apply_record(text,text,jsonb,bigint,uuid) owner to postgres;
-revoke all on function public.apply_record(text,text,jsonb,bigint,uuid) from public, anon, authenticated;
-grant execute on function public.apply_record(text,text,jsonb,bigint,uuid) to authenticated;
+alter function public.apply_record(text,text,jsonb,bigint,uuid,uuid) owner to postgres;
+revoke all on function public.apply_record(text,text,jsonb,bigint,uuid,uuid) from public, anon, authenticated;
+grant execute on function public.apply_record(text,text,jsonb,bigint,uuid,uuid) to authenticated;
 
 -- Account deletion removes the actual authenticated user, not merely their journal.
--- The caller supplies no user ID; auth.uid() is the only deletion target.
-create or replace function public.delete_account() returns void
+-- auth.uid() authorizes deletion; the expected owner prevents auth-switch races.
+drop function if exists public.delete_account();
+create or replace function public.delete_account(p_owner_id uuid) returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare actor uuid := auth.uid();
 begin
   if actor is null then raise exception 'Authentication required' using errcode = '28000'; end if;
+  if p_owner_id is distinct from actor then raise exception 'Account changed' using errcode = '28000'; end if;
   delete from auth.users where id = actor;
   if not found then raise exception 'Account no longer exists' using errcode = '28000'; end if;
 end;
 $$;
-alter function public.delete_account() owner to postgres;
-revoke all on function public.delete_account() from public, anon, authenticated;
-grant execute on function public.delete_account() to authenticated;
+alter function public.delete_account(uuid) owner to postgres;
+revoke all on function public.delete_account(uuid) from public, anon, authenticated;
+grant execute on function public.delete_account(uuid) to authenticated;
 
 commit;

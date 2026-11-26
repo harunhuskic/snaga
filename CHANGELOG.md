@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-11-26
+
+- Added direct public technique guides for all 42 exercises with source provenance.
+- Added persistent weekly meal plans, batch leftovers, grocery aggregation, favourites and camera barcode decoding.
+- Added concrete progression proposals, configurable increments, repeat-workout resets and a movable linked workout calendar.
+- Added complete-day food confirmation, conservative weekly check-ins and combined weight/waist/strength progress.
+- Added controllable reminders, calendar export and optional private Web Push backend.
+- Hardened sync race handling, durable replay, account isolation, timeout handling and upgradeable owner-bound SQL.
+- Documented real-phone acceptance and remaining cloud/HTTPS/push deployment requirements.
+
 ## 0.1.0 — 2026-11-26
 
 - Created Snaga, a bilingual installable personal fitness journal.

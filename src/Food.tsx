@@ -426,10 +426,12 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
     setTab("diary");
   };
   async function toggleFavorite(food: FoodItem, amount = 100) {
-    const existing = state.favorites.find(item => item.food.id === food.id);
-    await action(() => existing
-      ? remove("favorite", existing.id)
-      : save("favorite", { id: `favorite:${food.id}`, food, grams: amount }));
+    const existing = state.favorites.find((item) => item.food.id === food.id);
+    await action(() =>
+      existing
+        ? remove("favorite", existing.id)
+        : save("favorite", { id: `favorite:${food.id}`, food, grams: amount }),
+    );
   }
 
   return (
@@ -502,10 +504,35 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 <Copy size={16} />
                 {t("Copy previous day", "Kopiraj prethodni dan")}
               </button>
-              <button className="btn secondary" disabled={busy || !dayLogs.length || isDayComplete(state, date)} onClick={() => {
-                if (window.confirm(t("I confirm that all meals, drinks and snacks for this day are logged. Mark complete?", "Potvrđujem da su svi obroci, pića i užine za ovaj dan zabilježeni. Označiti završenim?")))
-                  void action(() => save("dayReview", { id: `day:${date}`, date, confirmedAt: new Date().toISOString(), entries: reviewEntries(dayLogs) }));
-              }}>{isDayComplete(state, date) ? t("Day complete", "Dan završen") : t("All meals logged — complete day", "Svi obroci zabilježeni — završi dan")}</button>
+              <button
+                className="btn secondary"
+                disabled={busy || !dayLogs.length || isDayComplete(state, date)}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t(
+                        "I confirm that all meals, drinks and snacks for this day are logged. Mark complete?",
+                        "Potvrđujem da su svi obroci, pića i užine za ovaj dan zabilježeni. Označiti završenim?",
+                      ),
+                    )
+                  )
+                    void action(() =>
+                      save("dayReview", {
+                        id: `day:${date}`,
+                        date,
+                        confirmedAt: new Date().toISOString(),
+                        entries: reviewEntries(dayLogs),
+                      }),
+                    );
+                }}
+              >
+                {isDayComplete(state, date)
+                  ? t("Day complete", "Dan završen")
+                  : t(
+                      "All meals logged — complete day",
+                      "Svi obroci zabilježeni — završi dan",
+                    )}
+              </button>
             </div>
             <div className="nutrition-stats">
               {macroKeys.map((key) => (
@@ -658,13 +685,58 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 {t("New food", "Nova namirnica")}
               </button>
             </div>
-            {selectedFood && <button type="button" className="btn secondary" disabled={busy || !Number.isFinite(Number(grams)) || Number(grams) <= 0 || Number(grams) > 10000} onClick={() => void toggleFavorite(selectedFood, Number(grams))}>
-              {state.favorites.some(f => f.food.id === selectedFood.id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite food / meal", "Omiljena namirnica / jelo")}
-            </button>}
-            {state.favorites.length > 0 && <div className="stack"><h3>{t("Favorites — quick log", "Omiljeno — brzi unos")}</h3>{state.favorites.map(favorite => <div className="row wrap" key={favorite.id}>
-              <button type="button" className="chip" onClick={() => { beginLog(favorite.food); setGrams(String(favorite.grams)); }}>{foodName(favorite.food, lang)} · {n(favorite.grams)} g</button>
-              <button type="button" className="btn small secondary" disabled={busy} onClick={() => void action(() => remove("favorite", favorite.id))}>{t("Unfavorite", "Ukloni iz omiljenih")}</button>
-            </div>)}<p className="muted">{t("Choose a favorite, adjust grams and meal, then press Log food.", "Odaberite omiljeno, prilagodite grame i obrok, zatim pritisnite Zabilježi hranu.")}</p></div>}
+            {selectedFood && (
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={
+                  busy ||
+                  !Number.isFinite(Number(grams)) ||
+                  Number(grams) <= 0 ||
+                  Number(grams) > 10000
+                }
+                onClick={() => void toggleFavorite(selectedFood, Number(grams))}
+              >
+                {state.favorites.some((f) => f.food.id === selectedFood.id)
+                  ? t("Unfavorite", "Ukloni iz omiljenih")
+                  : t("Favorite food / meal", "Omiljena namirnica / jelo")}
+              </button>
+            )}
+            {state.favorites.length > 0 && (
+              <div className="stack">
+                <h3>{t("Favorites — quick log", "Omiljeno — brzi unos")}</h3>
+                {state.favorites.map((favorite) => (
+                  <div className="row wrap" key={favorite.id}>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        beginLog(favorite.food);
+                        setGrams(String(favorite.grams));
+                      }}
+                    >
+                      {foodName(favorite.food, lang)} · {n(favorite.grams)} g
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        void action(() => remove("favorite", favorite.id))
+                      }
+                    >
+                      {t("Unfavorite", "Ukloni iz omiljenih")}
+                    </button>
+                  </div>
+                ))}
+                <p className="muted">
+                  {t(
+                    "Choose a favorite, adjust grams and meal, then press Log food.",
+                    "Odaberite omiljeno, prilagodite grame i obrok, zatim pritisnite Zabilježi hranu.",
+                  )}
+                </p>
+              </div>
+            )}
             {recent.length > 0 && (
               <div className="row">
                 <span className="muted">{t("Recent", "Nedavno")}</span>
@@ -803,7 +875,15 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   </p>
                 </div>
                 <div className="row">
-                  <button className="btn small secondary" disabled={busy} onClick={() => void toggleFavorite(food)}>{state.favorites.some(f => f.food.id === food.id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite", "Omiljeno")}</button>
+                  <button
+                    className="btn small secondary"
+                    disabled={busy}
+                    onClick={() => void toggleFavorite(food)}
+                  >
+                    {state.favorites.some((f) => f.food.id === food.id)
+                      ? t("Unfavorite", "Ukloni iz omiljenih")
+                      : t("Favorite", "Omiljeno")}
+                  </button>
                   <button className="btn small" onClick={() => beginLog(food)}>
                     {t("Log", "Dodaj")}
                   </button>
@@ -871,8 +951,25 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   : t("Search Open Food Facts", "Pretraži Open Food Facts")}
               </button>
             </div>
-            <button type="button" className="btn secondary" disabled={lookup} onClick={() => setCamera(true)}>{t("Scan with camera", "Skeniraj kamerom")}</button>
-            {camera && <BarcodeScanner lang={lang} onClose={() => setCamera(false)} onDecode={code => { setBarcode(code); setCamera(false); void barcodeLookup(undefined, code); }} />}
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={lookup}
+              onClick={() => setCamera(true)}
+            >
+              {t("Scan with camera", "Skeniraj kamerom")}
+            </button>
+            {camera && (
+              <BarcodeScanner
+                lang={lang}
+                onClose={() => setCamera(false)}
+                onDecode={(code) => {
+                  setBarcode(code);
+                  setCamera(false);
+                  void barcodeLookup(undefined, code);
+                }}
+              />
+            )}
             {lookupMessage && (
               <p role="status" className="notice">
                 {lookupMessage}
@@ -1034,7 +1131,22 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   </p>
                 </div>
                 <div className="row">
-                  <button className="btn small secondary" disabled={busy} onClick={() => void toggleFavorite(recipeFood(item), item.cookedGrams / 2)}>{state.favorites.some(f => f.food.id === recipeFood(item).id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite", "Omiljeno")}</button>
+                  <button
+                    className="btn small secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void toggleFavorite(
+                        recipeFood(item),
+                        item.cookedGrams / 2,
+                      )
+                    }
+                  >
+                    {state.favorites.some(
+                      (f) => f.food.id === recipeFood(item).id,
+                    )
+                      ? t("Unfavorite", "Ukloni iz omiljenih")
+                      : t("Favorite", "Omiljeno")}
+                  </button>
                   <button
                     className="btn small"
                     onClick={() => beginLog(recipeFood(item))}
@@ -1236,7 +1348,15 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
           )}
         </>
       )}
-      {tab === "ideas" && <MealPlanner state={state} lang={lang} save={save} remove={remove} notify={notify} />}
+      {tab === "ideas" && (
+        <MealPlanner
+          state={state}
+          lang={lang}
+          save={save}
+          remove={remove}
+          notify={notify}
+        />
+      )}
     </div>
   );
 }

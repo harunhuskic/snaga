@@ -62,6 +62,7 @@ export const profileSchema = z.preprocess(
     specialNutrition: z.boolean(),
     manualCalories: finite.min(800).max(6000).nullable(),
     manualProtein: finite.min(20).max(350).nullable(),
+    loadIncrement: finite.min(0.25).max(20).optional(),
   }),
 );
 export type Profile = z.infer<typeof profileSchema>;
@@ -139,6 +140,84 @@ export const measurementSchema = z.object({
   waist: finite.min(30).max(250).nullable(),
 });
 export type Measurement = z.infer<typeof measurementSchema>;
+export const scheduleSchema = z.object({
+  id,
+  date: z.string().date(),
+  dayIndex: z.number().int().min(0).max(5),
+  location: z.enum(["gym", "home"]),
+  sessionId: id.nullable(),
+});
+export type Schedule = z.infer<typeof scheduleSchema>;
+export const favoriteSchema = z.object({
+  id,
+  food: foodSchema,
+  grams: finite.positive().max(10000),
+});
+export type Favorite = z.infer<typeof favoriteSchema>;
+export const mealPlanSchema = z.object({
+  id,
+  date: z.string().date(),
+  meal: z.enum(["breakfast", "lunch", "dinner", "snack"]),
+  recipe: recipeSchema,
+  grams: finite.positive().max(10000),
+  batchId: id,
+  batchGrams: finite.positive().max(100000),
+  cookDate: z.string().date(),
+});
+export type MealPlan = z.infer<typeof mealPlanSchema>;
+export const dayReviewSchema = z.object({
+  id,
+  date: z.string().date(),
+  confirmedAt: z.string().datetime(),
+  entries: z
+    .array(
+      z.object({
+        id,
+        grams: finite.positive(),
+        calories: finite.min(0),
+        protein: finite.min(0),
+        carbs: finite.min(0),
+        fat: finite.min(0),
+        fibre: finite.min(0).nullable(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+export type DayReview = z.infer<typeof dayReviewSchema>;
+export const checkInSchema = z.object({
+  id,
+  weekStart: z.string().date(),
+  reviewedAt: z.string().datetime(),
+  fatigue: z.number().int().min(1).max(5),
+  hunger: z.number().int().min(1).max(5),
+  notes: z.string().max(2000),
+  caloriesBefore: finite.min(0).nullable(),
+  caloriesSuggested: finite.min(0).nullable(),
+  accepted: z.boolean(),
+});
+export type CheckIn = z.infer<typeof checkInSchema>;
+export const preferencesSchema = z.object({
+  id: z.literal("preferences"),
+  trainingReminders: z.boolean(),
+  weighInReminders: z.boolean(),
+  trainingTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  weighInTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  weighInDay: z.number().int().min(0).max(6),
+  timezone: z
+    .string()
+    .min(1)
+    .max(100)
+    .refine((value) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+});
+export type Preferences = z.infer<typeof preferencesSchema>;
 export const schemas = {
   profile: profileSchema,
   workout: sessionSchema,
@@ -146,6 +225,12 @@ export const schemas = {
   recipe: recipeSchema,
   food: foodSchema,
   measurement: measurementSchema,
+  schedule: scheduleSchema,
+  favorite: favoriteSchema,
+  mealPlan: mealPlanSchema,
+  dayReview: dayReviewSchema,
+  checkIn: checkInSchema,
+  preferences: preferencesSchema,
 };
 export interface EntityMap {
   profile: Profile;
@@ -154,6 +239,12 @@ export interface EntityMap {
   recipe: Recipe;
   food: Food;
   measurement: Measurement;
+  schedule: Schedule;
+  favorite: Favorite;
+  mealPlan: MealPlan;
+  dayReview: DayReview;
+  checkIn: CheckIn;
+  preferences: Preferences;
 }
 export type EntityKind = keyof EntityMap;
 export interface AppData {
@@ -163,6 +254,12 @@ export interface AppData {
   recipes: Recipe[];
   foods: Food[];
   measurements: Measurement[];
+  schedules: Schedule[];
+  favorites: Favorite[];
+  mealPlans: MealPlan[];
+  dayReviews: DayReview[];
+  checkIns: CheckIn[];
+  preferences: Preferences | null;
 }
 export const emptyData = (): AppData => ({
   profile: null,
@@ -171,6 +268,12 @@ export const emptyData = (): AppData => ({
   recipes: [],
   foods: [],
   measurements: [],
+  schedules: [],
+  favorites: [],
+  mealPlans: [],
+  dayReviews: [],
+  checkIns: [],
+  preferences: null,
 });
 export interface ViewProps {
   state: AppData;

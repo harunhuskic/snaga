@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
-import { createClient } from "@supabase/supabase-js";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { getCloudClient } from "./cloud";
 import { z } from "zod";
 import { emptyData, schemas } from "./domain";
 import type { AppData, EntityKind, EntityMap } from "./domain";
@@ -24,6 +24,11 @@ interface LocalRecord extends RemoteRecord {
   dirty: boolean;
   opId: string;
   conflict?: RemoteRecord;
+  operation?: {
+    opId: string;
+    data: EntityMap[EntityKind] | null;
+    revision: number;
+  };
 }
 interface JournalDB extends DBSchema {
   records: { key: string; value: LocalRecord; indexes: { owner: string } };
@@ -39,6 +44,7 @@ export interface FitnessStore {
   cloud: {
     configured: boolean;
     userEmail: string | null;
+    userId: string | null;
     pending: number;
     conflicts: Array<{ key: string; label: string }>;
     signIn: (email: string) => Promise<void>;
@@ -60,6 +66,12 @@ const kinds = [
   "recipe",
   "food",
   "measurement",
+  "schedule",
+  "favorite",
+  "mealPlan",
+  "dayReview",
+  "checkIn",
+  "preferences",
 ] as const;
 const kindSchema = z.enum(kinds);
 const idSchema = z.string().min(1).max(120);
@@ -118,6 +130,11 @@ function parseRemote(value: unknown): RemoteRecord {
   const parsed = remoteSchema.safeParse(value);
   if (!parsed.success) throw invalid();
   const row = parsed.data;
+  if (
+    (row.kind === "profile" || row.kind === "preferences") &&
+    row.id !== row.kind
+  )
+    throw invalid();
   return {
     ...row,
     data: row.data === null ? null : validateData(row.kind, row.id, row.data),
@@ -210,6 +227,24 @@ function appData(rows: LocalRecord[]): AppData {
       case "measurement":
         state.measurements.push(data as EntityMap["measurement"]);
         break;
+      case "schedule":
+        state.schedules.push(data as EntityMap["schedule"]);
+        break;
+      case "favorite":
+        state.favorites.push(data as EntityMap["favorite"]);
+        break;
+      case "mealPlan":
+        state.mealPlans.push(data as EntityMap["mealPlan"]);
+        break;
+      case "dayReview":
+        state.dayReviews.push(data as EntityMap["dayReview"]);
+        break;
+      case "checkIn":
+        state.checkIns.push(data as EntityMap["checkIn"]);
+        break;
+      case "preferences":
+        state.preferences = data as EntityMap["preferences"];
+        break;
     }
   }
   return state;
@@ -221,9 +256,9 @@ interface StoreController {
 }
 
 export function createStore(): StoreController {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  const configured = Boolean(url && anonKey);
+  const configured = Boolean(
+    import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY,
+  );
   let client: SupabaseClient | null = null;
   let db: IDBPDatabase<JournalDB>;
   let storageOpened = false;
@@ -233,6 +268,7 @@ export function createStore(): StoreController {
   let sessionLoaded = false;
   let rows: LocalRecord[] = [];
   let queue: Promise<unknown> = Promise.resolve();
+  let syncing: { token: number; promise: Promise<void> } | undefined;
   const listeners = new Set<() => void>();
   const channel =
     typeof BroadcastChannel === "undefined"
@@ -277,14 +313,19 @@ export function createStore(): StoreController {
       );
   };
   const loadRows = async () => {
+    const token = epoch;
+    const loadingOwner = owner;
+    let loaded: LocalRecord[];
     try {
-      const loaded = await db.getAllFromIndex("records", "owner", owner);
+      loaded = await db.getAllFromIndex("records", "owner", loadingOwner);
       for (const row of loaded) {
         if (
-          row.owner !== owner ||
-          row.key !== keyOf(owner, row.kind, row.id) ||
+          row.owner !== loadingOwner ||
+          row.key !== keyOf(loadingOwner, row.kind, row.id) ||
           !kinds.includes(row.kind) ||
           !idSchema.safeParse(row.id).success ||
+          ((row.kind === "profile" || row.kind === "preferences") &&
+            row.id !== row.kind) ||
           !Number.isSafeInteger(row.revision) ||
           row.revision < 0 ||
           typeof row.dirty !== "boolean" ||
@@ -292,13 +333,26 @@ export function createStore(): StoreController {
         )
           throw invalid();
         if (row.data !== null) validateData(row.kind, row.id, row.data);
-        if (row.conflict) parseRemote(row.conflict);
+        if (row.conflict && !sameKey(row, parseRemote(row.conflict)))
+          throw invalid();
+        if (row.operation) {
+          if (
+            !row.dirty ||
+            !z.string().uuid().safeParse(row.operation.opId).success ||
+            !Number.isSafeInteger(row.operation.revision) ||
+            row.operation.revision < 0
+          )
+            throw invalid();
+          if (row.operation.data !== null)
+            validateData(row.kind, row.id, row.operation.data);
+        }
       }
-      rows = loaded;
     } catch (error) {
-      publish({ storageFailed: true });
+      if (token === epoch) publish({ storageFailed: true });
       throw error;
     }
+    current(token);
+    rows = loaded;
   };
   const refresh = () => publish({ state: appData(rows), ready: true });
   const persist = async (updated: LocalRecord[], removed: string[] = []) => {
@@ -322,6 +376,12 @@ export function createStore(): StoreController {
             : ("synced" as const);
   const syncCurrent = async (token: number) => {
     current(token);
+    const pending = await run(async () => {
+      current(token);
+      return rows
+        .filter((row) => row.dirty && !row.conflict)
+        .map((row) => row.key);
+    });
     if (!client || owner === "guest") {
       publish({ status: "local" });
       return;
@@ -330,71 +390,121 @@ export function createStore(): StoreController {
       publish({ status: "offline" });
       return;
     }
-    await loadRows();
-    current(token);
+    const syncOwner = owner;
     publish({ status: "syncing", error: null });
-    for (const local of rows.filter((row) => row.dirty && !row.conflict)) {
+    for (const key of pending) {
+      // Persist the exact attempted mutation before sending: a lost response must replay it.
+      const local = await run(async () => {
+        current(token);
+        const latest = rows.find((row) => row.key === key);
+        if (!latest?.dirty || latest.conflict) return null;
+        if (latest.operation) return latest;
+        const next = {
+          ...latest,
+          operation: {
+            opId: latest.opId,
+            data: latest.data,
+            revision: latest.revision,
+          },
+        };
+        await persist([next]);
+        return next;
+      });
+      if (!local) continue;
+      const operation = local.operation!;
       current(token);
       const { data, error } = await client.rpc("apply_record", {
         p_kind: local.kind,
         p_id: local.id,
-        p_data: local.data,
-        p_expected_revision: local.revision,
-        p_op_id: local.opId,
+        p_data: operation.data,
+        p_expected_revision: operation.revision,
+        p_op_id: operation.opId,
+        p_owner_id: syncOwner,
       });
       current(token);
       if (error) throw error;
       if (!data || typeof data.applied !== "boolean") throw invalid();
       const remote = parseRemote(data.record);
-      if (!sameKey(local, remote)) throw invalid();
-      const next: LocalRecord = data.applied
-        ? {
-            ...local,
-            revision: remote.revision,
-            dirty: false,
-            conflict: undefined,
-          }
-        : { ...local, conflict: remote };
-      await persist([next]);
-      current(token);
-      rows = rows.map((row) => (row.key === next.key ? next : row));
-      refresh();
+      if (
+        !sameKey(local, remote) ||
+        (data.applied &&
+          (remote.revision !== operation.revision + 1 ||
+            !equal(remote.data, operation.data)))
+      )
+        throw invalid();
+      await run(async () => {
+        current(token);
+        const latest = rows.find((row) => row.key === key);
+        if (latest?.operation?.opId !== operation.opId) return;
+        const next: LocalRecord = data.applied
+          ? {
+              ...latest,
+              revision: remote.revision,
+              dirty: latest.opId !== operation.opId,
+              operation: undefined,
+              conflict: undefined,
+            }
+          : { ...latest, operation: undefined, conflict: remote };
+        await persist([next]);
+        await loadRows();
+        refresh();
+      });
     }
     const remoteRows: RemoteRecord[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await client
-        .from("journal_records")
-        .select("kind,id,data,revision")
-        .order("kind")
-        .order("id")
-        .range(offset, offset + 499);
-      current(token);
-      if (error) throw error;
-      const page = (data ?? []).map(parseRemote);
-      remoteRows.push(...page);
-      if (page.length < 500) break;
-    }
-    const updated: LocalRecord[] = [];
-    for (const remote of remoteRows) {
-      const local = rows.find((row) => sameKey(row, remote));
-      if (local?.dirty) {
-        if (remote.revision !== local.revision)
-          updated.push({ ...local, conflict: remote });
-      } else {
-        updated.push({
-          ...remote,
-          key: keyOf(owner, remote.kind, remote.id),
-          owner,
-          dirty: false,
-          opId: crypto.randomUUID(),
-        });
+    // Keyset pagination cannot skip an existing row when another device inserts before a page.
+    for (const kind of kinds) {
+      let after: string | undefined;
+      for (;;) {
+        current(token);
+        let query = client
+          .from("journal_records")
+          .select("kind,id,data,revision")
+          .eq("owner_id", syncOwner)
+          .eq("kind", kind)
+          .order("id")
+          .limit(500);
+        if (after !== undefined) query = query.gt("id", after);
+        const { data, error } = await query;
+        current(token);
+        if (error) throw error;
+        const page = (data ?? []).map(parseRemote);
+        if (
+          page.some(
+            (row: RemoteRecord) =>
+              row.kind !== kind || (after !== undefined && row.id <= after),
+          )
+        )
+          throw invalid();
+        remoteRows.push(...page);
+        if (page.length < 500) break;
+        const next = page[page.length - 1].id;
+        if (after !== undefined && next <= after) throw invalid();
+        after = next;
       }
     }
-    await persist(updated);
-    await loadRows();
-    current(token);
-    refresh();
-    publish({ status: cleanStatus(), error: null });
+    await run(async () => {
+      current(token);
+      const updated: LocalRecord[] = [];
+      for (const remote of remoteRows) {
+        const local = rows.find((row) => sameKey(row, remote));
+        if (local?.dirty) {
+          if (!local.operation && remote.revision > local.revision)
+            updated.push({ ...local, conflict: remote });
+        } else if (!local || remote.revision >= local.revision) {
+          updated.push({
+            ...remote,
+            key: keyOf(syncOwner, remote.kind, remote.id),
+            owner: syncOwner,
+            dirty: false,
+            opId: crypto.randomUUID(),
+          });
+        }
+      }
+      await persist(updated);
+      await loadRows();
+      refresh();
+      publish({ status: cleanStatus(), error: null });
+    });
   };
   const run = <T>(action: (token: number) => Promise<T>): Promise<T> => {
     const token = epoch;
@@ -412,7 +522,30 @@ export function createStore(): StoreController {
       }
     });
   };
-  const sync = () => run(syncCurrent);
+  const sync = (): Promise<void> => {
+    const token = epoch;
+    if (syncing?.token === token) return syncing.promise;
+    const promise = syncCurrent(token)
+      .catch((error: unknown) => {
+        if (token === epoch) failure(error);
+        throw error;
+      })
+      .finally(() => {
+        if (syncing?.promise !== promise) return;
+        syncing = undefined;
+        // A save made during an upload remains dirty; send it without delaying that save.
+        if (
+          token === epoch &&
+          snapshot.status !== "error" &&
+          navigator.onLine &&
+          owner !== "guest" &&
+          rows.some((row) => row.dirty && !row.conflict)
+        )
+          backgroundSync();
+      });
+    syncing = { token, promise };
+    return promise;
+  };
   const backgroundSync = () => {
     void sync().catch(() => undefined);
   };
@@ -433,6 +566,7 @@ export function createStore(): StoreController {
       dirty: owner !== "guest",
       opId: crypto.randomUUID(),
       conflict: previous?.conflict,
+      operation: previous?.operation,
     };
     current(token);
     await persist([row]);
@@ -453,18 +587,52 @@ export function createStore(): StoreController {
       if (
         !kindSchema.safeParse(kind).success ||
         !idSchema.safeParse(id).success ||
-        (kind === "profile" && id !== "profile")
+        ((kind === "profile" || kind === "preferences") && id !== kind)
       )
         throw invalid();
       await writeRecord(kind, id, null, token);
       if (owner !== "guest") backgroundSync();
     });
+  const removeDevicePush = async (token: number) => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.serviceWorker?.getRegistration
+    )
+      return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    current(token);
+    if (!subscription) return;
+    if (!client || owner === "guest")
+      throw new Error(
+        "Sign in to disable this device's private reminders first. / Prijavi se da prvo isključiš privatne podsjetnike ovog uređaja.",
+      );
+    const { error } = await client.rpc("remove_push_subscription", {
+      p_owner_id: owner,
+      p_endpoint: subscription.endpoint,
+    });
+    current(token);
+    if (error)
+      throw new Error(
+        "Could not disable private reminders. Reconnect and retry, or disable browser notifications before leaving this device. / Privatni podsjetnici nisu isključeni. Poveži se i pokušaj ponovo ili isključi obavijesti preglednika prije napuštanja uređaja.",
+      );
+    const removed = await subscription.unsubscribe();
+    current(token);
+    if (!removed)
+      throw new Error(
+        "Browser push subscription could not be removed. Disable browser notifications and retry. / Pretplata preglednika nije uklonjena. Isključi obavijesti preglednika i pokušaj ponovo.",
+      );
+  };
   const adoptSession = (session: Session | null) => {
     const nextOwner = session?.user.id ?? "guest";
     if (sessionLoaded && desiredOwner === nextOwner) {
       if (owner === desiredOwner && snapshot.ready)
         publish({
-          cloud: { ...snapshot.cloud, userEmail: session?.user.email ?? null },
+          cloud: {
+            ...snapshot.cloud,
+            userEmail: session?.user.email ?? null,
+            userId: session?.user.id ?? null,
+          },
         });
       return;
     }
@@ -477,7 +645,11 @@ export function createStore(): StoreController {
       ready: false,
       error: null,
       status: "local",
-      cloud: { ...snapshot.cloud, userEmail: session?.user.email ?? null },
+      cloud: {
+        ...snapshot.cloud,
+        userEmail: session?.user.email ?? null,
+        userId: session?.user.id ?? null,
+      },
     });
     void enqueue(async () => {
       if (token !== epoch) return;
@@ -487,7 +659,7 @@ export function createStore(): StoreController {
         current(token);
         refresh();
         publish({ status: cleanStatus() });
-        if (owner !== "guest") await syncCurrent(token);
+        if (owner !== "guest") backgroundSync();
       } catch (error) {
         if (token === epoch) {
           publish({ ready: true });
@@ -527,6 +699,7 @@ export function createStore(): StoreController {
     cloud: {
       configured,
       userEmail: null,
+      userId: null,
       pending: 0,
       conflicts: [],
       signIn: (email) =>
@@ -551,8 +724,9 @@ export function createStore(): StoreController {
           publish({ error: null });
         }),
       signOut: () =>
-        run(async () => {
+        run(async (token) => {
           if (!client) return;
+          await removeDevicePush(token);
           const { error } = await client.auth.signOut({ scope: "local" });
           if (error) throw error;
           adoptSession(null);
@@ -591,13 +765,15 @@ export function createStore(): StoreController {
           publish({ status: cleanStatus(), error: null });
           backgroundSync();
         }),
-      importLocal: () =>
-        run(async (token) => {
+      importLocal: async () => {
+        const token = epoch;
+        await sync();
+        return run(async () => {
+          current(token);
           if (owner === "guest" || !client)
             throw new Error(
               "Sign in before importing the device journal. / Prijavi se prije uvoza dnevnika uređaja.",
             );
-          await syncCurrent(token);
           current(token);
           if (rows.some((row) => row.conflict))
             throw new Error(
@@ -617,12 +793,16 @@ export function createStore(): StoreController {
               data: validateData(row.kind, row.id, row.data),
             }));
           await addRecords(incoming, token);
-        }),
+        });
+      },
       deleteAccount: () =>
         run(async (token) => {
           if (!client || owner === "guest")
             throw new Error("Sign in first. / Prvo se prijavi.");
-          const { error } = await client.rpc("delete_account");
+          await removeDevicePush(token);
+          const { error } = await client.rpc("delete_account", {
+            p_owner_id: owner,
+          });
           current(token);
           if (error) throw error;
           await persist(
@@ -652,6 +832,9 @@ export function createStore(): StoreController {
       run(async (token) => addRecords(parseBackup(text), token)),
     deleteLocal: () =>
       run(async (token) => {
+        // Invalidate network responses before removing this owner's cache.
+        ++epoch;
+        token = epoch;
         current(token);
         await persist(
           [],
@@ -697,13 +880,18 @@ export function createStore(): StoreController {
       });
       storageOpened = true;
       if (configured) {
-        client = createClient(url!, anonKey!);
+        client = getCloudClient();
+        if (!client)
+          throw new Error(
+            "Cloud is not configured. / Oblak nije konfigurisan.",
+          );
         client.auth.onAuthStateChange((_event, session) =>
           adoptSession(session),
         );
+        const sessionEpoch = epoch;
         const { data, error } = await client.auth.getSession();
         if (error) throw error;
-        adoptSession(data.session);
+        if (sessionEpoch === epoch) adoptSession(data.session);
       } else adoptSession(null);
       void navigator.storage?.persist?.().catch(() => undefined);
     } catch (error) {

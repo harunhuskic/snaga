@@ -1,0 +1,4 @@
+# Only the scheduled reminder function uses a separate private bearer secret.
+# Other Edge Functions retain their normal gateway authentication.
+[functions.send-reminders]
+verify_jwt = false

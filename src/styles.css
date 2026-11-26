@@ -2459,3 +2459,49 @@ button.list-item:hover {
     flex-wrap: wrap;
   }
 }
+
+.settings-grid > .panel .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-grid > .panel .field {
+  min-width: 0;
+}
+#workout-calendar .row {
+  flex-wrap: wrap;
+}
+#workout-calendar article {
+  align-items: stretch;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#workout-calendar > fieldset > section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.training-view .progression-note {
+  border-left: 3px solid var(--sage);
+  padding-left: 14px;
+}
+.meal-plan-day {
+  border-left: 3px solid var(--primary);
+}
+@media (max-width: 760px) {
+  .settings-grid > .panel .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #workout-calendar .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #workout-calendar .row .btn {
+    font-size: 12px;
+    padding: 9px;
+  }
+  .main-content > .panel > .stats-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main-content > .panel > .stats-grid .stat {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
