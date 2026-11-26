@@ -1,0 +1,110 @@
+import { useRef, useState } from 'react';
+import { foodName, mealPlanSchema, nutrition, number, recipeFood, today, tr, type MealPlan, type ViewProps } from './domain';
+import { allowedRecipe, batchRemaining, curatedRecipes, generateWeek, groceryList, plannedLog, planTotals, portionGrams, resizedPortion, shiftDate, unknownAllergies } from './meal-planner';
+
+export default function MealPlanner({ state, lang, save, remove, notify }: ViewProps) {
+  const t = (en: string, bs: string) => tr(lang, en, bs);
+  const n = (v: number, digits = 0) => number(v, lang, digits);
+  const [start, setStart] = useState(today);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [manualRecipe, setManualRecipe] = useState('');
+  const [manualDate, setManualDate] = useState(today);
+  const [manualMeal, setManualMeal] = useState<MealPlan['meal']>('lunch');
+  const [manualGrams, setManualGrams] = useState('400');
+  const pending = useRef<MealPlan[] | null>(null);
+  const manualId = useRef(crypto.randomUUID());
+  const lock = useRef(false);
+  const recipes = curatedRecipes(state.foods);
+  const choices = [...recipes.map(r => r.recipe), ...state.recipes];
+  const plans = state.mealPlans.filter(p => p.date >= start && p.date <= shiftDate(start, 6)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const batches = [...new Map(plans.map(p => [p.batchId, p])).values()];
+  // Batches cooked before this window are already bought, not a new grocery purchase.
+  const groceries = groceryList(state.mealPlans.filter(p => p.cookDate >= start && p.cookDate <= shiftDate(start, 6)), state.foods);
+  const cost = groceries.reduce((sum, item) => sum + (item.cost ?? 0), 0);
+  const target = nutrition(state.profile);
+  async function run(work: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : t('Could not save; your plan is retained. Retry.', 'Spremanje nije uspjelo; plan je zadržan. Pokušajte ponovo.')); }
+    finally { lock.current = false; setBusy(false); }
+  }
+  async function generate() {
+    if (!state.profile) return;
+    if (!pending.current) {
+      if (plans.length && (!plans.every(p => p.id.startsWith(`plan:${start}:`)) || !window.confirm(t('Only fill missing generated slots? Existing entries and portions stay unchanged.', 'Popuniti samo nedostajuća generisana mjesta? Postojeći unosi i porcije ostaju nepromijenjeni.')))) { setError(t('Existing plans were kept. Choose an empty week or edit meals individually.', 'Postojeći planovi su zadržani. Odaberite praznu sedmicu ili uredite pojedine obroke.')); return; }
+      pending.current = generateWeek(start, state.profile, state.foods, state.mealPlans);
+      if (!pending.current.length) { pending.current = null; setError(t('No recipes fit the filters and cooking time. Use manual planning after checking ingredients.', 'Nijedan recept ne odgovara filterima i vremenu kuhanja. Nakon provjere sastojaka planirajte ručno.')); return; }
+    }
+    await run(async () => {
+      for (const plan of pending.current!) if (!state.mealPlans.some(p => p.id === plan.id)) await save('mealPlan', plan);
+      pending.current = null;
+      notify(t('Seven-day plan saved', 'Sedmodnevni plan spremljen'));
+    });
+  }
+  async function manualAdd() {
+    const recipe = choices.find(r => r.id === manualRecipe);
+    const parsed = mealPlanSchema.safeParse({ id: `manual:${manualId.current}`, date: manualDate, meal: manualMeal, recipe, grams: Number(manualGrams), batchId: `manual-batch:${manualId.current}`, batchGrams: Math.max(recipe?.cookedGrams ?? 0, Number(manualGrams)), cookDate: manualDate });
+    if (!parsed.success) { setError(t('Choose a recipe, date and portion greater than 0 up to 10,000 g.', 'Odaberite recept, datum i porciju veću od 0 do 10.000 g.')); return; }
+    if (!window.confirm(t('I checked ingredients, dietary restrictions, allergens and cross-contact. Add this meal?', 'Provjerio/la sam sastojke, prehrambena ograničenja, alergene i unakrsni kontakt. Dodati obrok?'))) return;
+    await run(async () => { await save('mealPlan', parsed.data); manualId.current = crypto.randomUUID(); });
+  }
+  return <div className="stack">
+    <section className="panel stack">
+      <h2>{t('Affordable weekly meals', 'Povoljni sedmični obroci')}</h2>
+      <p className="notice">{t('Original everyday recipes. Ingredient weights use the stated raw/dry/cooked state; cooked yields, nutrients and BAM prices are estimates, not a nutritionally complete prescription. Water changes cooked weight. Weigh your finished batch and adjust portions. Edit prices in Food library; existing recipe nutrient snapshots stay unchanged.', 'Originalni svakodnevni recepti. Mase sastojaka odnose se na navedeno sirovo/suho/kuhano stanje; gotova masa, nutrijenti i BAM cijene su procjene, ne nutritivno potpuna preporuka. Voda mijenja gotovu masu. Izvažite gotovo jelo i prilagodite porcije. Cijene uredite među namirnicama; raniji nutritivni podaci recepata ostaju nepromijenjeni.')}</p>
+      <p className="notice">{t('No guarantee of allergen safety. Check packages and cross-contact. Unknown allergy terms pause generation; manual planning remains available. Halal suggestions omit uncertified meat. Refrigerate cooked food promptly (within 2 hours), use next-day leftovers only when safely stored, and reheat thoroughly. Rice needs especially prompt cooling. Do not reuse unsafe leftovers.', 'Nema garancije sigurnosti od alergena. Provjerite deklaracije i unakrsni kontakt. Nepoznati nazivi alergija zaustavljaju generisanje; ručno planiranje ostaje dostupno. Halal prijedlozi izostavljaju necertificirano meso. Gotovu hranu brzo ohladite (unutar 2 sata), ostatke koristite sutradan samo ako su sigurno čuvani i dobro podgrijani. Rižu posebno brzo ohladite. Ne koristite nesigurne ostatke.')}</p>
+      <label className="field">{t('Week starts', 'Početak sedmice')}<input type="date" required value={start} disabled={busy || !!pending.current} onChange={e => setStart(e.target.value)} /></label>
+      {state.profile && <p>{t('Preferences', 'Želje')}: {state.profile.meals} {t('meals/day', 'obroka/dan')} · {state.profile.cookingMinutes} {t('cooking minutes/day (before reheating)', 'minuta kuhanja/dan (bez podgrijavanja)')} · {n(state.profile.budget, 2)} BAM/{t('week', 'sedmica')}</p>}
+      <button className="btn primary" disabled={busy || !start || !state.profile || unknownAllergies(state.profile)} onClick={() => void generate()}>{pending.current ? t('Retry saving plan', 'Ponovi spremanje plana') : t('Generate 7 days', 'Generiši 7 dana')}</button>
+      {(!state.profile || (state.profile && unknownAllergies(state.profile))) && <p className="notice">{t('Set your profile and use recognized allergy names for generation. For other allergies, plan manually with professional guidance.', 'Postavite profil i prepoznate nazive alergija za generisanje. Za druge alergije planirajte ručno uz stručne smjernice.')}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+    <section className="panel stack"><h3>{t('Manual meal planning', 'Ručno planiranje obroka')}</h3>
+      <p className="muted">{t('Manual choices are not safety-filtered. Check every ingredient. Save your own recipes in Saved meals.', 'Ručni izbor nije sigurnosno filtriran. Provjerite svaki sastojak. Vlastite recepte spremite u Spremljena jela.')}</p>
+      <div className="form-grid"><label className="field">{t('Recipe', 'Recept')}<select value={manualRecipe} onChange={e => setManualRecipe(e.target.value)}><option value="">{t('Choose', 'Odaberite')}</option>{choices.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+      <label className="field">{t('Date', 'Datum')}<input type="date" value={manualDate} onChange={e => setManualDate(e.target.value)} /></label>
+      <label className="field">{t('Meal', 'Obrok')}<select value={manualMeal} onChange={e => setManualMeal(e.target.value as MealPlan['meal'])}>{(['breakfast','lunch','dinner','snack'] as const).map((m,i) => <option key={m} value={m}>{[t('Breakfast','Doručak'),t('Lunch','Ručak'),t('Dinner','Večera'),t('Snack','Užina')][i]}</option>)}</select></label>
+      <label className="field">{t('Portion g', 'Porcija g')}<input type="number" min="1" max="10000" value={manualGrams} onChange={e => setManualGrams(e.target.value)} /></label></div>
+      <button className="btn secondary" disabled={busy} onClick={() => void manualAdd()}>{t('Add manual meal', 'Dodaj ručni obrok')}</button>
+    </section>
+    {Array.from({length:7}, (_, day) => {
+      const date = shiftDate(start, day);
+      const entries = plans.filter(p => p.date === date);
+      const total = planTotals(entries);
+      const cookingMinutes = [...new Map(entries.filter(p=>p.cookDate===date).map(p=>[p.batchId,p])).values()].reduce((sum,p)=>sum+(recipes.find(r=>r.recipe.id===p.recipe.id)?.minutes??0),0);
+      return <section className="panel stack" key={date}>
+      <h3>{date}</h3><p>≈ {n(total.calories)} kcal {target ? `/ ${n(target.calories)}` : ''} · {n(total.protein,1)} g {t('protein', 'proteina')} {target ? `/ ${n(target.protein)} g` : ''}</p>
+      {target && entries.length > 0 && (Math.abs(total.calories-target.calories)>target.calories*.1 || total.protein<target.protein*.9) && <p className="notice">{t('Target gap: adjust meals; this plan does not satisfy all targets.', 'Odstupanje od cilja: prilagodite obroke; ovaj plan ne ispunjava sve ciljeve.')} {n(total.calories-target.calories)} kcal · {n(total.protein-target.protein,1)} g {t('protein vs target', 'proteina u odnosu na cilj')}</p>}
+      {!target && entries.length > 0 && <p className="notice">{t('No automatic targets for this profile. These are recipe portions, not personalized nutrition advice.', 'Ovaj profil nema automatske ciljeve. Ovo su porcije recepata, ne individualni prehrambeni savjet.')}</p>}
+      {state.profile && entries.length > 0 && <p className="muted">{t('Estimated new cooking time (reheating extra)', 'Procijenjeno novo kuhanje (podgrijavanje dodatno)')}: {n(cookingMinutes)} min. {entries.some(p=>!recipes.some(r=>r.recipe.id===p.recipe.id)) && t('Saved recipe cooking times are unknown; check your time limit manually.', 'Vrijeme kuhanja vlastitih recepata nije poznato; ručno provjerite vremensko ograničenje.')}</p>}
+      {state.profile && cookingMinutes > state.profile.cookingMinutes && <p className="notice">{t('Cooking time exceeds your daily limit. Replace meals or safely reuse next-day leftovers.', 'Vrijeme kuhanja prelazi dnevno ograničenje. Zamijenite obroke ili sigurno koristite ostatke sutradan.')}</p>}
+      {!entries.length && <p className="empty">{t('No planned meals', 'Nema planiranih obroka')}</p>}
+      {entries.map(plan => { const known = recipes.find(r => r.recipe.id === plan.recipe.id); const logged = state.foodLogs.some(l => l.id === plannedLog(plan).id); return <div className="stack list-item" key={plan.id}>
+        <strong>{plan.recipe.name} · {n(plan.grams)} g</strong><p className="muted">{t('Cook date', 'Datum kuhanja')}: {plan.cookDate} · {t('Batch', 'Tura')}: {n(plan.batchGrams)} g · {t('Unassigned leftovers', 'Neraspoređeni ostaci')}: {n(batchRemaining(plan, state.mealPlans))} g</p>
+        <span className="badge">{({breakfast:t('Breakfast','Doručak'),lunch:t('Lunch','Ručak'),dinner:t('Dinner','Večera'),snack:t('Snack','Užina')})[plan.meal]}</span>
+        <details><summary>{t('Ingredients and method', 'Sastojci i priprema')}</summary><p>{t('Reference cooked yield', 'Referentna gotova masa')}: {n(plan.recipe.cookedGrams)} g</p>{plan.recipe.ingredients.map((i,index) => <p key={index}>{foodName(i.food,lang)}: {n(i.grams)} g ({t('for this batch', 'za ovu turu')}: {n(i.grams*plan.batchGrams/plan.recipe.cookedGrams)} g)</p>)}{known && <p>{known.method[lang === 'bs' ? 1 : 0]} · {known.minutes} min</p>}</details>
+        <div className="row wrap"><label className="field">{t('Portion g (increases expand the batch)', 'Porcija g (povećanje proširuje turu)')}<input type="number" min="1" max="10000" defaultValue={plan.grams} key={`${plan.id}:${plan.grams}`} disabled={busy} onBlur={e => {
+          const grams=Number(e.target.value);
+          if (grams===plan.grams) return;
+          if (!Number.isFinite(grams)||grams<=0||grams>10000) { e.target.value=String(plan.grams); setError(t('Enter a portion greater than 0 up to 10,000 g.', 'Unesite porciju veću od 0 do 10.000 g.')); return; }
+          void run(async () => { for (const entry of resizedPortion(plan,grams,state.mealPlans)) await save('mealPlan',entry); });
+        }} /></label>
+        <label className="field">{t('Replace this meal only', 'Zamijeni samo ovaj obrok')}<select value="" disabled={busy} onChange={e => { const recipe=choices.find(r=>r.id===e.target.value); if(!recipe) return; if(!window.confirm(t('Replace this meal with a new cooking batch? The old batch remains for other portions; check ingredients first.', 'Zamijeniti obrok novom turom kuhanja? Stara tura ostaje za druge porcije; prvo provjerite sastojke.'))) return; const grams=portionGrams(recipe,target ? target.calories/(state.profile?.meals||3) : 600); void run(()=>save('mealPlan',{...plan,recipe,grams,batchId:`replace:${plan.id}:${recipe.id}`,batchGrams:Math.max(grams,recipe.cookedGrams),cookDate:plan.date})); }}><option value="">{t('Choose replacement', 'Odaberite zamjenu')}</option>{choices.filter(r => !state.profile || allowedRecipe(r,state.profile)).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        <button className="btn primary" disabled={busy || logged} onClick={()=>void run(async()=>{if(!state.foodLogs.some(l=>l.id===plannedLog(plan).id)) await save('foodLog',plannedLog(plan));})}>{logged?t('Logged (snapshot kept)','Zabilježeno (sačuvan snimak)'):t('Log planned portion','Zabilježi planiranu porciju')}</button>
+        {plan.date <= shiftDate(plan.cookDate,1) && batchRemaining(plan,state.mealPlans)>0 && <button className="btn secondary" disabled={busy || state.mealPlans.some(p=>p.id===`leftover:${plan.batchId}`)} onClick={() => {
+          if (!window.confirm(t('I have cooled and stored this batch safely. Plan the unassigned remainder for the day after cooking?', 'Ova tura je sigurno ohlađena i čuvana. Planirati neraspoređeni ostatak za dan poslije kuhanja?'))) return;
+          void run(()=>save('mealPlan',{...plan,id:`leftover:${plan.batchId}`,date:shiftDate(plan.cookDate,1),grams:Math.min(10000,batchRemaining(plan,state.mealPlans))}));
+        }}>{t('Use leftovers next day', 'Iskoristi ostatke sutradan')}</button>}
+        <button className="btn secondary" disabled={busy} onClick={()=> {if(window.confirm(t('Remove this planned portion? Diary entries stay.', 'Ukloniti ovu planiranu porciju? Dnevnik ostaje.'))) void run(()=>remove('mealPlan',plan.id));}}>{t('Remove', 'Ukloni')}</button>
+        <button className="btn secondary" disabled={busy} onClick={()=>void run(async()=>{const favorite=state.favorites.find(f=>f.food.id===recipeFood(plan.recipe).id); if(favorite) await remove('favorite',favorite.id); else await save('favorite',{id:`favorite:${recipeFood(plan.recipe).id}`,food:recipeFood(plan.recipe),grams:plan.grams});})}>{state.favorites.some(f=>f.food.id===recipeFood(plan.recipe).id)?t('Unfavorite','Ukloni iz omiljenih'):t('Favorite meal','Omiljeno jelo')}</button></div>
+      </div>; })}
+    </section>; })}
+    <section className="panel stack"><h3>{t('Batch groceries', 'Kupovina po turama')}</h3><p className="muted">{t('Each cooking batch is counted once, including unassigned leftovers. Quantities are edible ingredient weights, not package sizes. Cooked/drained legumes require cooked or canned purchases; raw purchases need conversion. Earlier batches are not bought again.', 'Svaka tura računa se jednom, uključujući neraspoređene ostatke. Količine su jestive mase sastojaka, ne veličine pakovanja. Kuhane/ocijeđene mahunarke kupite kuhane ili konzervirane; za sirove treba preračun. Ranije ture se ne kupuju ponovo.')}</p>
+      {groceries.map(i=><p key={i.food.id}>{foodName(i.food,lang)} · {n(i.grams)} g · {i.cost===null?t('Price unknown','Cijena nepoznata'):`≈ ${n(i.cost,2)} BAM`}</p>)}
+      <strong>≈ {n(cost,2)} BAM {groceries.some(i=>i.cost===null)?t('(known subtotal only)','(samo poznati podzbir)'):''}</strong>
+      {state.profile && cost>state.profile.budget && <p className="error">{t('Budget exceeded by', 'Budžet prekoračen za')} {n(cost-state.profile.budget,2)} BAM. {t('Targets, filters and budget may be incompatible. Adjust preferences or portions.', 'Ciljevi, filteri i budžet mogu biti neuskladivi. Prilagodite želje ili porcije.')}</p>}
+      <p>{t('Batches in view', 'Ture u pregledu')}: {batches.length}. {t('Package sizes, spices, fuel and waste may add cost.', 'Pakovanja, začini, energija i otpad mogu povećati trošak.')}</p>
+    </section>
+  </div>;
+}

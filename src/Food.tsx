@@ -27,6 +27,9 @@ import {
   type ViewProps,
 } from "./domain";
 import { foods } from "./foods";
+import MealPlanner from "./MealPlanner";
+import BarcodeScanner from "./BarcodeScanner";
+import { reviewEntries, isDayComplete } from "./weekly-review";
 
 const meals = ["breakfast", "lunch", "dinner", "snack"] as const;
 const macroKeys = ["calories", "protein", "carbs", "fat", "fibre"] as const;
@@ -68,16 +71,6 @@ const draftOf = (food: FoodItem): FoodDraft => ({
   pricePerKg: food.pricePerKg === null ? "" : String(food.pricePerKg),
 });
 const numeric = (value: string) => (value.trim() === "" ? NaN : Number(value));
-const exclusionGroups = [
-  ["milk", "mlijeko", "dairy", "lactose", "laktoza", "sir", "jogurt"],
-  ["egg", "eggs", "jaja", "jaje"],
-  ["wheat", "pšenica", "psenica", "gluten"],
-  ["fish", "riba", "ribe"],
-  ["nuts", "nut", "orasi", "orašasti", "orasasti"],
-  ["peanut", "peanuts", "kikiriki"],
-  ["soy", "soja"],
-  ["sesame", "susam"],
-];
 
 export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const t = (en: string, bs: string) => tr(lang, en, bs);
@@ -117,9 +110,9 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const [ingredient, setIngredient] = useState("");
   const [ingredientGrams, setIngredientGrams] = useState("100");
   const [barcode, setBarcode] = useState("");
+  const [camera, setCamera] = useState(false);
   const [lookup, setLookup] = useState(false);
   const [lookupMessage, setLookupMessage] = useState("");
-  const [shopping, setShopping] = useState<{ id: string; grams: number }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -309,10 +302,11 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
       t("Previous day copied", "Prethodni dan kopiran"),
     );
   }
-  async function barcodeLookup(event: FormEvent) {
-    event.preventDefault();
+  async function barcodeLookup(event?: FormEvent, scanned?: string) {
+    event?.preventDefault();
     if (lookup) return;
-    if (!/^\d{8,14}$/.test(barcode)) {
+    const code = scanned ?? barcode;
+    if (!/^\d{8,14}$/.test(code)) {
       setLookupMessage(
         t("Enter 8–14 barcode digits.", "Unesite 8–14 cifara barkoda."),
       );
@@ -326,7 +320,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
     setLookupMessage("");
     try {
       const response = await fetch(
-        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,product_name_bs,nutriments,allergens_tags`,
+        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_bs,nutriments,allergens_tags`,
         { signal: controller.signal },
       );
       if (!response.ok)
@@ -370,7 +364,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         return;
       }
       const parsed = foodSchema.safeParse({
-        id: `off:${barcode}`,
+        id: `off:${code}`,
         name: product.product_name,
         nameBs: product.product_name_bs || product.product_name,
         calories: values["energy-kcal_100g"],
@@ -385,7 +379,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               .filter((value: unknown) => typeof value === "string")
               .join(", ")
           : "",
-        source: `Open Food Facts (community data), https://world.openfoodfacts.org/product/${barcode}`,
+        source: `Open Food Facts (community data), https://world.openfoodfacts.org/product/${code}`,
       });
       if (!parsed.success) {
         setLookupMessage(
@@ -431,71 +425,12 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
     setSelected(food.id);
     setTab("diary");
   };
-  const allergyTokens = (state.profile?.allergies ?? "")
-    .toLocaleLowerCase()
-    .split(/[,;\n]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const recognizedAllergies = allergyTokens.every((token) =>
-    exclusionGroups.some((group) => group.includes(token)),
-  );
-  const excluded = (state.profile?.dislikes ?? "")
-    .toLocaleLowerCase()
-    .split(/[,;\n]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const dailyBudget = state.profile ? state.profile.budget / 7 : null;
-  const perMealBudget =
-    dailyBudget === null ? null : dailyBudget / (state.profile?.meals || 3);
-  const ideas = !recognizedAllergies
-    ? []
-    : catalogue
-        .filter((food) => {
-          const text =
-            `${food.name} ${food.nameBs} ${food.allergens}`.toLocaleLowerCase();
-          if (
-            !food.id.startsWith("builtin:") ||
-            state.foods.some((item) => item.id === food.id) ||
-            food.fibre === null ||
-            food.pricePerKg === null ||
-            food.pricePerKg > 8 ||
-            food.id.includes("oil")
-          )
-            return false;
-          if (perMealBudget !== null && food.pricePerKg * 0.2 > perMealBudget)
-            return false;
-          if (excluded.some((token) => text.includes(token))) return false;
-          if (
-            allergyTokens.some((token) =>
-              exclusionGroups
-                .find((group) => group.includes(token))
-                ?.some((alias) => text.includes(alias)),
-            )
-          )
-            return false;
-          if (
-            state.profile?.diet === "vegetarian" &&
-            /chicken|beef|turkey|tuna|sardines|trout/.test(
-              food.name.toLowerCase(),
-            )
-          )
-            return false;
-          if (
-            state.profile?.diet === "halal" &&
-            /chicken|beef|turkey/.test(food.name.toLowerCase())
-          )
-            return false;
-          return true;
-        })
-        .sort((a, b) => (a.pricePerKg ?? 0) - (b.pricePerKg ?? 0));
-  const shoppingItems = shopping.flatMap((item) => {
-    const food = ideas.find((food) => food.id === item.id);
-    return food
-      ? [{ ...item, food, cost: (item.grams / 1000) * food.pricePerKg! }]
-      : [];
-  });
-  const shoppingCost = shoppingItems.reduce((sum, item) => sum + item.cost, 0);
-  const weeklyBudget = state.profile?.budget ?? null;
+  async function toggleFavorite(food: FoodItem, amount = 100) {
+    const existing = state.favorites.find(item => item.food.id === food.id);
+    await action(() => existing
+      ? remove("favorite", existing.id)
+      : save("favorite", { id: `favorite:${food.id}`, food, grams: amount }));
+  }
 
   return (
     <div className="stack food-view">
@@ -531,7 +466,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   t("Diary", "Dnevnik"),
                   t("Food library", "Namirnice"),
                   t("Saved meals", "Spremljena jela"),
-                  t("Budget ideas", "Povoljne ideje"),
+                  t("Weekly meal plan", "Sedmični plan obroka"),
                 ][index]
               }
             </button>
@@ -567,6 +502,10 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 <Copy size={16} />
                 {t("Copy previous day", "Kopiraj prethodni dan")}
               </button>
+              <button className="btn secondary" disabled={busy || !dayLogs.length || isDayComplete(state, date)} onClick={() => {
+                if (window.confirm(t("I confirm that all meals, drinks and snacks for this day are logged. Mark complete?", "Potvrđujem da su svi obroci, pića i užine za ovaj dan zabilježeni. Označiti završenim?")))
+                  void action(() => save("dayReview", { id: `day:${date}`, date, confirmedAt: new Date().toISOString(), entries: reviewEntries(dayLogs) }));
+              }}>{isDayComplete(state, date) ? t("Day complete", "Dan završen") : t("All meals logged — complete day", "Svi obroci zabilježeni — završi dan")}</button>
             </div>
             <div className="nutrition-stats">
               {macroKeys.map((key) => (
@@ -719,6 +658,13 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 {t("New food", "Nova namirnica")}
               </button>
             </div>
+            {selectedFood && <button type="button" className="btn secondary" disabled={busy || !Number.isFinite(Number(grams)) || Number(grams) <= 0 || Number(grams) > 10000} onClick={() => void toggleFavorite(selectedFood, Number(grams))}>
+              {state.favorites.some(f => f.food.id === selectedFood.id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite food / meal", "Omiljena namirnica / jelo")}
+            </button>}
+            {state.favorites.length > 0 && <div className="stack"><h3>{t("Favorites — quick log", "Omiljeno — brzi unos")}</h3>{state.favorites.map(favorite => <div className="row wrap" key={favorite.id}>
+              <button type="button" className="chip" onClick={() => { beginLog(favorite.food); setGrams(String(favorite.grams)); }}>{foodName(favorite.food, lang)} · {n(favorite.grams)} g</button>
+              <button type="button" className="btn small secondary" disabled={busy} onClick={() => void action(() => remove("favorite", favorite.id))}>{t("Unfavorite", "Ukloni iz omiljenih")}</button>
+            </div>)}<p className="muted">{t("Choose a favorite, adjust grams and meal, then press Log food.", "Odaberite omiljeno, prilagodite grame i obrok, zatim pritisnite Zabilježi hranu.")}</p></div>}
             {recent.length > 0 && (
               <div className="row">
                 <span className="muted">{t("Recent", "Nedavno")}</span>
@@ -857,6 +803,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   </p>
                 </div>
                 <div className="row">
+                  <button className="btn small secondary" disabled={busy} onClick={() => void toggleFavorite(food)}>{state.favorites.some(f => f.food.id === food.id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite", "Omiljeno")}</button>
                   <button className="btn small" onClick={() => beginLog(food)}>
                     {t("Log", "Dodaj")}
                   </button>
@@ -924,6 +871,8 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   : t("Search Open Food Facts", "Pretraži Open Food Facts")}
               </button>
             </div>
+            <button type="button" className="btn secondary" disabled={lookup} onClick={() => setCamera(true)}>{t("Scan with camera", "Skeniraj kamerom")}</button>
+            {camera && <BarcodeScanner lang={lang} onClose={() => setCamera(false)} onDecode={code => { setBarcode(code); setCamera(false); void barcodeLookup(undefined, code); }} />}
             {lookupMessage && (
               <p role="status" className="notice">
                 {lookupMessage}
@@ -1085,6 +1034,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   </p>
                 </div>
                 <div className="row">
+                  <button className="btn small secondary" disabled={busy} onClick={() => void toggleFavorite(recipeFood(item), item.cookedGrams / 2)}>{state.favorites.some(f => f.food.id === recipeFood(item).id) ? t("Unfavorite", "Ukloni iz omiljenih") : t("Favorite", "Omiljeno")}</button>
                   <button
                     className="btn small"
                     onClick={() => beginLog(recipeFood(item))}
@@ -1286,193 +1236,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
           )}
         </>
       )}
-      {tab === "ideas" && (
-        <section className="panel stack">
-          <h2>
-            {t(
-              "Everyday ingredients. Local habits.",
-              "Svakodnevne namirnice. Domaće navike.",
-            )}
-          </h2>
-          <p className="notice">
-            {t(
-              "Illustrative 200 g ingredient portions, not balanced meal plans. Combine protein, starch and vegetables. Prices are estimates, never live offers. Edit prices in Food library.",
-              "Ilustrativne porcije sastojaka od 200 g, ne uravnoteženi planovi obroka. Kombinujte proteine, škrob i povrće. Cijene su procjene, nikad aktuelne ponude. Uredite ih među namirnicama.",
-            )}
-          </p>
-          <p className="muted">
-            {dailyBudget === null
-              ? t(
-                  "Set a weekly budget in your profile to filter costs.",
-                  "Postavite sedmični budžet u profilu za filtriranje cijena.",
-                )
-              : `${t("Weekly budget", "Sedmični budžet")}: ${n(state.profile!.budget, 2)} BAM · ≈ ${n(dailyBudget, 2)} BAM/${t("day", "dan")} · ≈ ${n(perMealBudget!, 2)} BAM/${t("meal", "obrok")}`}
-          </p>
-          <p className="notice">
-            {t(
-              "Allergen data may be unknown or incomplete; no allergy-safety guarantee. Verify ingredients and cross-contact yourself. Vegetarian filters exclude meat/fish. Halal meat is not suggested without certification. For unrecognized allergies, automatic ideas are paused.",
-              "Podaci o alergenima mogu biti nepoznati ili nepotpuni; nema garancije sigurnosti. Provjerite sastav i unakrsni kontakt. Vegetarijanski filter isključuje meso/ribu. Halal meso se ne predlaže bez certifikata. Kod neprepoznatih alergija automatske ideje su zaustavljene.",
-            )}
-          </p>
-          {ideas.length === 0 && (
-            <p className="empty">
-              {t(
-                "No automatic ideas match these preferences and budget. Review labels manually in the food library.",
-                "Nema automatskih ideja za ove želje i budžet. Ručno provjerite deklaracije među namirnicama.",
-              )}
-            </p>
-          )}
-          {ideas.map((food) => (
-            <div className="list-item row between" key={food.id}>
-              <div>
-                <strong>{foodName(food, lang)}</strong>
-                <p className="muted">
-                  200 g · ≈ {n(food.pricePerKg! * 0.2, 2)} BAM ·{" "}
-                  {n(food.protein * 2, 1)} g {t("protein", "proteina")}
-                  <br />
-                  {t("Known allergens:", "Poznati alergeni:")}{" "}
-                  {food.allergens ||
-                    t(
-                      "none listed; other allergens unknown",
-                      "nisu navedeni; ostali alergeni nepoznati",
-                    )}
-                </p>
-              </div>
-              <div className="row">
-                <button
-                  className="btn small"
-                  onClick={() => {
-                    beginLog(food);
-                    setGrams("200");
-                  }}
-                >
-                  {t("Log 200 g", "Dodaj 200 g")}
-                </button>
-                <button
-                  className="btn small secondary"
-                  disabled={
-                    shoppingItems.some((item) => item.id === food.id) ||
-                    (weeklyBudget !== null &&
-                      shoppingCost + food.pricePerKg! * 0.2 > weeklyBudget)
-                  }
-                  onClick={() =>
-                    setShopping((items) => [
-                      ...items.filter((item) => item.id !== food.id),
-                      { id: food.id, grams: 200 },
-                    ])
-                  }
-                >
-                  {shoppingItems.some((item) => item.id === food.id)
-                    ? t("On list", "Na spisku")
-                    : t("Add to shopping list", "Na spisak kupovine")}
-                </button>
-              </div>
-            </div>
-          ))}
-          <h2>{t("Shopping list", "Spisak kupovine")}</h2>
-          <p className="muted">
-            {t(
-              "This list stays only while this screen is open. It contains your selected ingredients, not a complete meal plan. Items no longer matching your preferences are hidden.",
-              "Spisak ostaje samo dok je ovaj ekran otvoren. Sadrži odabrane sastojke, ne kompletan plan obroka. Stavke koje više ne odgovaraju vašim željama su skrivene.",
-            )}
-          </p>
-          {shoppingItems.length === 0 && (
-            <p className="empty">
-              {t(
-                "Choose ingredients above to start your list.",
-                "Odaberite sastojke iznad da napravite spisak.",
-              )}
-            </p>
-          )}
-          {shoppingItems.map((item) => (
-            <div className="list-item row between" key={item.id}>
-              <strong>{foodName(item.food, lang)}</strong>
-              <label className="field">
-                {t("Shopping weight (g)", "Masa za kupovinu (g)")}
-                <input
-                  type="number"
-                  min="1"
-                  max="10000"
-                  step="1"
-                  value={item.grams}
-                  onChange={(event) => {
-                    const amount = Number(event.target.value);
-                    if (
-                      !Number.isFinite(amount) ||
-                      amount < 1 ||
-                      amount > 10000
-                    )
-                      return validation(
-                        t(
-                          "Shopping weights must be 1–10,000 g.",
-                          "Masa za kupovinu mora biti 1–10.000 g.",
-                        ),
-                      );
-                    const cost =
-                      shoppingCost -
-                      item.cost +
-                      (amount / 1000) * item.food.pricePerKg!;
-                    if (
-                      weeklyBudget !== null &&
-                      cost > weeklyBudget &&
-                      cost > shoppingCost
-                    )
-                      return validation(
-                        t(
-                          "This amount exceeds your illustrative weekly budget. Reduce another item first.",
-                          "Ova količina prelazi ilustrativni sedmični budžet. Prvo smanjite drugu stavku.",
-                        ),
-                      );
-                    setError("");
-                    setShopping((items) =>
-                      items.map((row) =>
-                        row.id === item.id ? { ...row, grams: amount } : row,
-                      ),
-                    );
-                  }}
-                />
-              </label>
-              <span>≈ {n(item.cost, 2)} BAM</span>
-              <button
-                className="icon-btn"
-                aria-label={t("Remove shopping item", "Ukloni stavku kupovine")}
-                onClick={() =>
-                  setShopping((items) =>
-                    items.filter((row) => row.id !== item.id),
-                  )
-                }
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
-          <div className="row between">
-            <strong>
-              {t("Illustrative total", "Ilustrativni zbir")}: ≈{" "}
-              {n(shoppingCost, 2)} BAM
-            </strong>
-            {shoppingItems.length > 0 && (
-              <button className="btn secondary" onClick={() => setShopping([])}>
-                {t("Clear list", "Očisti spisak")}
-              </button>
-            )}
-          </div>
-          {weeklyBudget !== null && shoppingCost > weeklyBudget && (
-            <p className="error" role="status">
-              {t(
-                "Your selected list exceeds the updated weekly budget. Reduce quantities or remove items.",
-                "Odabrani spisak prelazi novi sedmični budžet. Smanjite količine ili uklonite stavke.",
-              )}
-            </p>
-          )}
-          <p className="muted">
-            {t(
-              "Actual prices, package sizes and waste can increase the checkout total. Verify shop prices and allergens.",
-              "Stvarne cijene, veličine pakovanja i otpad mogu povećati račun. Provjerite cijene u prodavnici i alergene.",
-            )}
-          </p>
-        </section>
-      )}
+      {tab === "ideas" && <MealPlanner state={state} lang={lang} save={save} remove={remove} notify={notify} />}
     </div>
   );
 }
