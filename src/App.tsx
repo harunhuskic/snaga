@@ -67,83 +67,20 @@ function TrainingArt() {
       fill="none"
       aria-hidden="true"
     >
-      <defs>
-        <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse">
-          <path d="M26 0H0V26" stroke="currentColor" strokeOpacity=".11" />
-        </pattern>
-      </defs>
-      <rect width="300" height="230" fill="url(#grid)" />
-      <circle
-        cx="160"
-        cy="115"
-        r="86"
-        stroke="currentColor"
-        strokeOpacity=".2"
-      />
-      <circle
-        cx="160"
-        cy="115"
-        r="65"
-        stroke="currentColor"
-        strokeOpacity=".12"
-      />
-      <g transform="rotate(-29 158 119)">
-        <rect
-          x="67"
-          y="108"
-          width="181"
-          height="22"
-          rx="5"
-          fill="currentColor"
-          fillOpacity=".7"
-        />
-        <rect
-          x="89"
-          y="61"
-          width="24"
-          height="114"
-          rx="8"
-          fill="currentColor"
-        />
-        <rect
-          x="66"
-          y="78"
-          width="21"
-          height="80"
-          rx="7"
-          fill="currentColor"
-          fillOpacity=".65"
-        />
-        <rect
-          x="201"
-          y="61"
-          width="24"
-          height="114"
-          rx="8"
-          fill="currentColor"
-        />
-        <rect
-          x="227"
-          y="78"
-          width="21"
-          height="80"
-          rx="7"
-          fill="currentColor"
-          fillOpacity=".65"
-        />
-        <path
-          d="M143 109V129M152 109V129M161 109V129M170 109V129"
-          stroke="#184d63"
-          strokeWidth="2"
-        />
+      <path d="M155 12 173 52 209 22 211 68 259 53 240 94 287 114 241 136 266 181 218 173 207 218 173 186 146 221 132 179 85 200 96 151 44 142 82 110 53 70 107 75 112 26 143 61Z"
+        fill="#fffdf5" stroke="#202024" strokeWidth="4" strokeLinejoin="round" />
+      <g stroke="#202024" strokeWidth="5" strokeLinejoin="round" transform="rotate(-25 160 120)">
+        <rect x="65" y="109" width="192" height="22" rx="3" fill="#fffdf5" />
+        <rect x="82" y="67" width="29" height="106" rx="4" fill="#e34b3e" />
+        <rect x="60" y="85" width="22" height="70" rx="3" fill="#ffd33d" />
+        <rect x="207" y="67" width="29" height="106" rx="4" fill="#e34b3e" />
+        <rect x="236" y="85" width="22" height="70" rx="3" fill="#ffd33d" />
+        <path d="M142 110v20m13-20v20m13-20v20m13-20v20" strokeWidth="3" />
+        <path d="M91 80v36m125-36v36" stroke="#fffdf5" strokeWidth="4" strokeLinecap="round" />
       </g>
-      <path
-        d="M29 45H55M42 32V58M251 182H273M262 171V193"
-        stroke="currentColor"
-        strokeOpacity=".65"
-        strokeWidth="2"
-      />
-      <circle cx="248" cy="41" r="5" fill="#e9b96d" />
+      <g stroke="#202024" strokeWidth="4" strokeLinecap="round">
+        <path d="m36 49 24 17m-33 6 22 6m208-42-17 22m37-7-20 13M39 190l23-18m199 36-14-20" />
+      </g>
     </svg>
   );
 }
@@ -364,7 +301,7 @@ function Today({
             <div className="macro-list">
               {(
                 [
-                  ["protein", t("Protein", "Proteini"), "blue"],
+                  ["protein", t("Protein", "Proteini"), "violet"],
                   ["carbs", t("Carbs", "Ugljikohidrati"), "amber"],
                   ["fat", t("Fat", "Masti"), "sage"],
                 ] as const
@@ -691,13 +628,13 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
                 ))}
                 <polyline
                   points={points.map((p) => xy(p, p.weight)).join(" ")}
-                  stroke="#a8b7c0"
+                  stroke="var(--muted)"
                   fill="none"
                   strokeWidth="2"
                 />
                 <polyline
                   points={points.map((p) => xy(p, p.trend)).join(" ")}
-                  stroke="#276b8d"
+                  stroke="var(--red)"
                   fill="none"
                   strokeWidth="3"
                 />
@@ -707,7 +644,7 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
                     cx={xy(p, p.weight).split(",")[0]}
                     cy={xy(p, p.weight).split(",")[1]}
                     r="4"
-                    fill="#276b8d"
+                    fill="var(--red)"
                   >
                     <title>
                       {p.date}: {p.weight} kg
@@ -729,8 +666,8 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
               </svg>
               <p className="muted small-text">
                 {t(
-                  "Blue: average of entries in the preceding 7 days. Grey: actual weigh-ins. Missing days are not filled in.",
-                  "Plavo: prosjek unosa u posljednjih 7 dana. Sivo: stvarna mjerenja. Dani bez unosa se ne popunjavaju.",
+                  "Red: average of entries in the preceding 7 days. Grey: actual weigh-ins. Missing days are not filled in.",
+                  "Crveno: prosjek unosa u posljednjih 7 dana. Sivo: stvarna mjerenja. Dani bez unosa se ne popunjavaju.",
                 )}
               </p>
             </>

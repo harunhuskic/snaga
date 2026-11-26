@@ -9,6 +9,7 @@
 - Refined light/dark design with a slate navigation rail, compact section controls, clearer workout-set progress and mobile-safe touch targets.
 - Moved food entry and recognition tools above the library; added in-page shortcuts and expandable daily meals without hiding nutrition/safety warnings.
 - Prioritized weigh-ins on Progress and made private photo entry optional to expand; no journal or nutrition data migration.
+- Replaced the slate/blue palette with a comic-book visual system: inked frames, halftone paper, yellow action panels, red accents, original dumbbell burst artwork and matching install icons in light/dark modes.
 
 ## 0.2.0 — 2026-11-26
 
