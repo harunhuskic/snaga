@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Sprout,
   TrendingUp,
+  Trophy,
   Upload,
   Utensils,
   X,
@@ -35,6 +36,8 @@ import type { FitnessStore } from "./store";
 import WeeklyCheckIn, { ProgressSummary } from "./WeeklyCheckIn";
 import Reminders from "./Reminders";
 import ProgressPhotos from "./ProgressPhotos";
+import RankCard from "./RankCard";
+import { trainingRank } from "./ranks";
 import { dueReminders } from "./reminder-utils";
 import {
   foodName,
@@ -160,6 +163,7 @@ function Today({
           {t("Your journal", "Tvoj dnevnik")}
         </button>
       </div>
+      <RankCard workouts={state.workouts} lang={lang} />
       {reminder && reminder.due.length > 0 && (
         <div className="notice row wrap" role="status">
           <CalendarDays size={18} />
@@ -554,11 +558,13 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
       </div>
       <nav className="section-links" aria-label={t("Progress sections", "Odjeljci napretka")}>
         {[
+          ["training-rank", t("Rank & XP", "Rang i XP")],
           ["weight-journal", t("Weight & waist", "Težina i struk")],
           ["weekly-review", t("Weekly review", "Sedmični pregled")],
           ["progress-photos", t("Private photos", "Privatne fotografije")],
         ].map(([id, label]) => <a key={id} href={`#${id}`} onClick={event => { event.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: "start" }); }}>{label}<ArrowRight size={14} aria-hidden="true" /></a>)}
       </nav>
+      <RankCard workouts={state.workouts} lang={lang} />
       <div className="stats-grid">
         <div className="panel stat">
           <span className="stat-label">
@@ -1529,6 +1535,7 @@ function FitnessApp() {
     conflict: t("Sync needs attention", "Provjeri sinhronizaciju"),
     error: t("Sync error · check Settings", "Greška · provjeri postavke"),
   };
+  const rank = trainingRank(store.state.workouts);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{t("Skip to content", "Prijeđi na sadržaj")}</a>
@@ -1561,18 +1568,9 @@ function FitnessApp() {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <span className="small-orbit">
-              <Sprout size={20} />
-            </span>
-            <strong>{t("Small steps count.", "Mali koraci vrijede.")}</strong>
-            <p>
-              {t(
-                "You don’t need a perfect day. Just a place to start.",
-                "Ne treba ti savršen dan. Samo mjesto za početak.",
-              )}
-            </p>
-          </div>
+          <a className="rank-shortcut" href="#progress" onClick={() => setTab("progress")}>
+            <RankCard workouts={store.state.workouts} lang={lang} compact />
+          </a>
           <button className="profile-button" onClick={() => setTab("settings")}>
             <span className="avatar">
               {store.state.profile.name.slice(0, 1).toUpperCase()}
@@ -1613,6 +1611,9 @@ function FitnessApp() {
                 <CloudOff size={15} />
               )}
               <span>{statuses[store.status] ?? store.status}</span>
+            </button>
+            <button className="mobile-rank" onClick={() => setTab("progress")} aria-label={`${t("Your rank", "Tvoj rang")}: ${rank.rank[lang]} · ${rank.xp} XP`}>
+              <Trophy size={16} aria-hidden="true" />{rank.level}
             </button>
             <div className="language-switch">
               <Languages size={15} />

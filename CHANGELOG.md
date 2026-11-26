@@ -10,6 +10,9 @@
 - Moved food entry and recognition tools above the library; added in-page shortcuts and expandable daily meals without hiding nutrition/safety warnings.
 - Prioritized weigh-ins on Progress and made private photo entry optional to expand; no journal or nutrition data migration.
 - Replaced the slate/blue palette with a comic-book visual system: inked frames, halftone paper, yellow action panels, red accents, original dumbbell burst artwork and matching install icons in light/dark modes.
+- Extended comic styling across page chapters, exercise/food cards, calendar days, tables, file inputs, settings, onboarding and technique dialogs; removed remaining blue hover states.
+- Added eight consistency ranks with badges, daily XP, a visible unlock ladder, progress meters, mobile/sidebar rank indicators and rank-up feedback after saved workout completion.
+- Derive XP from eligible saved training dates, capped at 100/day, without rest-day penalties or body-weight/food/photo rewards.
 
 ## 0.2.0 — 2026-11-26
 
