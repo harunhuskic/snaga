@@ -36,6 +36,7 @@ import {
   targetFor,
 } from "./progression";
 import { addSuggestedWarmups, suggestedWarmups } from "./warmup";
+import { trainingRank } from "./ranks";
 
 const newSet = emptySet;
 export default function Train({
@@ -191,7 +192,13 @@ export default function Train({
       setDirty(false);
       setError("");
       setStatus(t("Saved on this device", "Spremljeno na ovom uređaju"));
-      if (message) notify(message);
+      if (message) {
+        const before = trainingRank(state.workouts);
+        const after = trainingRank([...state.workouts.filter(workout => workout.id !== next.id), next]);
+        notify(after.level > before.level
+          ? `${message} ${t("Rank up", "Novi rang")}: ${after.rank[lang]}!`
+          : message);
+      }
     } catch {
       setError(
         t(
