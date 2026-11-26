@@ -399,7 +399,7 @@ export default function Train({
           <p className="eyebrow">
             {t("BUILD YOUR STRENGTH", "IZGRADITE SNAGU")}
           </p>
-          <h1>{t("Your next good session.", "Vaš sljedeći dobar trening.")}</h1>
+          <h1>{t("Your training.", "Tvoj trening.")}</h1>
           <p className="muted">
             {t(
               "A clear plan. Honest effort. One set at a time.",
@@ -417,15 +417,16 @@ export default function Train({
           <button
             key={key}
             className={`chip ${tab === key ? "active" : ""}`}
+            aria-pressed={tab === key}
             onClick={() => setTab(key)}
           >
             {key === "plan"
-              ? t("My program", "Moj program")
+              ? t("Plan", "Plan")
               : key === "calendar"
                 ? t("Calendar", "Kalendar")
                 : key === "library"
-                  ? t("Exercise library", "Biblioteka vježbi")
-                  : t("Session history", "Historija treninga")}
+                  ? t("Exercises", "Vježbe")
+                  : t("History", "Historija")}
           </button>
         ))}
       </nav>
@@ -446,7 +447,7 @@ export default function Train({
       {draft && (
         <section
           id="active-session"
-          className="panel stack"
+          className="panel stack session-panel"
           aria-label={t("Session log", "Dnevnik treninga")}
         >
           <div className="panel-head">
@@ -473,6 +474,10 @@ export default function Train({
             >
               <Trash2 size={18} />
             </button>
+          </div>
+          <div className="session-progress">
+            <span>{draft.exercises.filter(entry => !entry.skipped).length} {t("exercises", "vježbi")}</span>
+            <strong>{draft.exercises.filter(entry => !entry.skipped).reduce((sum, entry) => sum + entry.sets.filter(set => set.done && !set.warmup).length, 0)} / {draft.exercises.filter(entry => !entry.skipped).reduce((sum, entry) => sum + entry.sets.filter(set => !set.warmup).length, 0)} {t("working sets", "radnih serija")}</strong>
           </div>
           <fieldset
             disabled={busy}
@@ -927,7 +932,7 @@ export default function Train({
                 )}
               />
             </label>
-            <div className="row between">
+            <div className="row between session-actions">
               <p className="muted" role="status">
                 {status || t("Saved session", "Spremljen trening")}
               </p>
