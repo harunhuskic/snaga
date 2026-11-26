@@ -1,0 +1,99 @@
+# Snaga
+
+A bilingual (English/Bosnian) personal workout and nutrition journal for desktop, iPhone and Android. A responsive installable web app, not an App Store binary.
+
+## Run locally
+
+Requires Node 22+ and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite prints a LAN URL for phone layout testing on the same Wi-Fi; Windows Firewall may require your permission. LAN HTTP is **not** a substitute for HTTPS deployment, phone installation or offline verification. Never expose the development server directly to the internet.
+
+```sh
+npm test
+npm run build
+npm run preview -- --port 4173
+```
+
+Deploy the generated `dist/` directory to a static **HTTPS** host at the domain root. Hash-based navigation needs no special SPA rewrite. No hosting account has been created or deployment performed.
+
+## Included
+
+- Four-step onboarding: goals, profile, experience, schedule, separate home/gym equipment, food preferences, allergies and weekly BAM budget. Valid setup drafts survive reload in the same tab. All profile settings are editable.
+- Equipment-aware original 2–6-day programs; strength-oriented rep ranges and shorter rotating mini-sessions for short time budgets. Written restrictions require your own qualified review, not automated injury interpretation.
+- 42 bilingual exercise guides, public technique references, substitutions, saved set logs, warm-ups, optional RIR, rest deadlines, session resumption/history and conservative progression suggestions.
+- Everyday ingredients and Bosnian dishes; food diary, corrections, saved recipes using cooked batch yield, custom foods and explicit barcode-number lookup through Open Food Facts. A camera scanner is not included.
+- Illustrative budget ingredient suggestions and a temporary shopping list. They are not a nutritionally complete meal plan or live supermarket prices. Verify allergens and package labels yourself.
+- Weight/waist entries, seven-day averages of actual weigh-ins, exercise load records and workout counts.
+- IndexedDB persistence, validated JSON backup/export and non-overwriting restore, including recovery from the first-run screen.
+- Optional authenticated cloud synchronization, conflict decisions, tombstones, idempotent operations, account isolation and confirmed account deletion.
+- Installable production PWA, cached app shell/fonts and safe update prompt. Light/dark appearance follows your operating system.
+
+## Enable private cross-device sync
+
+Local-only mode works without any environment configuration. The header and Settings explicitly say so. A local save is never labelled as cloud-synced.
+
+1. Create a Supabase project in a region you accept. Review current terms, costs, backup retention and privacy requirements yourself.
+2. In its SQL editor, run `supabase/schema.sql` as `postgres`.
+3. Enable email authentication and configure reliable email delivery. In Auth URL settings, set the deployed Site URL and allow the exact local/deployed redirect URLs you intend to use.
+4. Copy `.env.example` to `.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to your project URL and **public anon/publishable key**. These values are public frontend configuration. Never use a service-role key.
+5. Restart the dev server or rebuild and redeploy after changing build-time variables.
+6. Open Settings and request a sign-in link. New devices can also sign in before onboarding. A newly signed-in account gets its own isolated cache; local guest logs are **not uploaded automatically**. Choose “Import this browser’s local journal” explicitly to copy them into the account.
+7. Sign in on the second device. Verify the same entries appear. Conflicting edits to the same entry require an explicit choice; distinct entry IDs merge.
+
+The database permits authenticated reads of only the current user's records. Direct client table writes are revoked: writes use an owner-bound revision-checking RPC. Record tombstones must remain to prevent resurrection from stale offline devices. Keep the operation ledger for idempotent retry handling; retention/compaction needs a deliberate migration, not manual deletion.
+
+Cloud records are a generic private journal, not a public content API. SQL enforces ownership, payload envelope/size and revisions; TypeScript/Zod validates domain data at client import/read/write boundaries. Do not reuse it as a public untrusted multi-user API without a separate review and full server-side domain validation.
+
+## Offline behavior and backups
+
+After a production HTTPS/localhost visit has installed the service worker, cached screens, exercises and previously saved data can reopen offline. Online searches, videos, sign-in and cross-device sync need internet. Browser/OS storage can still be cleared or evicted: regularly **export a JSON backup** and store it privately.
+
+- Log writes complete a local IndexedDB transaction before reporting local success.
+- Pending cloud operations survive refresh and retry with stable IDs.
+- Conflicts never silently choose a winning workout/meal.
+- Nutrition and recipe data in diary entries are snapshots, not live references to mutable catalogue values.
+- Restore validates the whole backup before adding records, ignores identical duplicate IDs and rejects conflicting IDs/tombstones rather than overwriting.
+- Device-journal deletion clears that owner's local cache, **not cloud records**. Later sync may download cloud records again.
+- Cloud-account deletion removes the authenticated account and its owned records. Provider backups have separate retention. Offline devices may retain old caches until reconnect/sign-out; the app does not promise remote erasure from an offline device.
+- Sign-out isolates journals but does not erase another account's IndexedDB cache. Browser/device security remains important on shared devices. Keep pending changes backed up before signing out.
+
+No background timer alerts or background sync are guaranteed while a phone suspends the PWA. Timers use saved deadlines and catch up when the app resumes.
+
+## Content and calculation notes
+
+Training templates, cues and local food descriptions are original. No paid Jeff Nippard or Novak Sudar courses/programs are included or downloaded. Official public references include:
+
+- https://www.youtube.com/@JeffNippard
+- https://www.youtube.com/@NovakSudarOfficial
+- https://www.youtube.com/watch?v=VL5Ab0T07e4 (conventional deadlift)
+- https://www.youtube.com/watch?v=_oyxCn2iSjU (Romanian deadlift; dumbbell adaptations are labelled)
+
+Other exercise references are explicitly labelled YouTube searches, not individually verified demonstrations. Content availability and correctness must be reviewed before treating this as a coached program.
+
+Built-in foods and prices are **illustrative generic estimates**, not a verified nutrition database or current Bosnian prices. Homemade dishes vary. Custom foods and recipes let you use your own labels and quantities. Open Food Facts lookups are user-triggered community data; review their [data licensing](https://world.openfoodfacts.org/data) before redistributing a derived public database. Unknown fibre remains unknown rather than zero.
+
+Adult energy targets use the [Mifflin–St Jeor equation](https://pubmed.ncbi.nlm.nih.gov/2305711/), assumed activity multipliers and modest goal adjustments. Protein starts at 1.6 g/kg (1.8 during fat loss), fat at 28% of energy, with the remainder allocated to carbohydrate. These are configurable generic starting estimates, not individualized clinical advice. No generated targets for under-18s or flagged special situations; manual inputs cannot override those exclusions. No automatic target below the conservative 1,500-kcal guard is generated. This is not a universal safety threshold or a treatment recommendation.
+
+Adaptive calorie coaching and automatic interpretation of written medical restrictions are not implemented. No AI photo-based meal estimation, smartwatch integration, social features, camera barcode scanning or app-store distribution. No paid API is necessary, but cloud/email/hosting costs depend on provider plans and usage.
+
+Fonts are self-hosted Fontsource packages (Barlow Condensed and Source Sans 3), with their bundled license files; no Google Fonts network request at runtime. There are no advertising or analytics integrations.
+
+## Verification and remaining deployment work
+
+Automated tests cover recipe yields/snapshots, missing nutrients, date boundaries, target exclusions, equipment/goal/duration selection, progression eligibility and backup validation/deduplication. Browser smoke journeys cover onboarding, logging/reloading/completing workouts, Bosnian food logging, recipe creation, weight history, language switching, mobile layout, failed food-network requests and export/recovery.
+
+Live Supabase authentication, two-device synchronization, RLS against a deployed database, account deletion and real iPhone/Android installation require an actual configured project and devices. They have not been verified merely by passing the frontend build. Production readiness is not claimed.
+
+### Observed locally on 2026-11-26
+
+- All 16 Vitest tests passed; TypeScript and the production PWA build passed.
+- Browser journeys verified workout persistence/completion, a 250 g grah entry, cooked-recipe yield, weigh-ins, Bosnian localization, setup resumption and actual first-run backup recovery.
+- Mobile browser viewport at 390 px had no horizontal document overflow.
+- The production service worker controlled the page and reopened onboarding with the browser network set offline.
+- Build emits a bundle-size warning (over 500 kB uncompressed); it is not suppressed.
+- No live cloud database or physical phone was used for these checks.
