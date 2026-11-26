@@ -20,6 +20,7 @@ import {
   plannedLog,
   planTotals,
   portionGrams,
+  preparedBatch,
   resizedPortion,
   shiftDate,
   unknownAllergies,
@@ -36,7 +37,7 @@ export default function MealPlanner({
   const n = (v: number, digits = 0) => number(v, lang, digits);
   const [start, setStart] = useState(today);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
   const [manualRecipe, setManualRecipe] = useState("");
   const [manualDate, setManualDate] = useState(today);
   const [manualMeal, setManualMeal] = useState<MealPlan["meal"]>("lunch");
@@ -44,6 +45,8 @@ export default function MealPlanner({
   const pending = useRef<MealPlan[] | null>(null);
   const manualId = useRef(crypto.randomUUID());
   const lock = useRef(false);
+  const pendingBatch = useRef<MealPlan[] | null>(null);
+  const busy = saving || pendingBatch.current !== null;
   const recipes = curatedRecipes(state.foods);
   const choices = [...recipes.map((r) => r.recipe), ...state.recipes];
   const plans = state.mealPlans
@@ -161,6 +164,23 @@ export default function MealPlanner({
       manualId.current = crypto.randomUUID();
     });
   }
+  async function savePreparedBatch() {
+    await run(async () => {
+      for (const entry of pendingBatch.current ?? [])
+        await save("mealPlan", entry);
+      pendingBatch.current = null;
+      notify(t("Meal-prep batch saved", "Tura pripreme obroka spremljena"));
+    });
+  }
+  function prepare(plan: MealPlan, grams: number, mode: "scale" | "measured") {
+    if (lock.current || pendingBatch.current) return;
+    try {
+      pendingBatch.current = preparedBatch(plan, grams, state.mealPlans, mode);
+      void savePreparedBatch();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
   return (
     <div className="stack">
       <section className="panel stack">
@@ -171,6 +191,7 @@ export default function MealPlanner({
             "Originalni svakodnevni recepti. Mase sastojaka odnose se na navedeno sirovo/suho/kuhano stanje; gotova masa, nutrijenti i BAM cijene su procjene, ne nutritivno potpuna preporuka. Voda mijenja gotovu masu. Izvažite gotovo jelo i prilagodite porcije. Cijene uredite među namirnicama; raniji nutritivni podaci recepata ostaju nepromijenjeni.",
           )}
         </p>
+        <a href="#meal-prep" onClick={event => { event.preventDefault(); document.getElementById("meal-prep")?.scrollIntoView({ block: "start" }); }}>{t("Jump to meal-prep batches ↓", "Prijeđi na ture pripreme obroka ↓")}</a>
         <p className="notice">
           {t(
             "No guarantee of allergen safety. Check packages and cross-contact. Unknown allergy terms pause generation; manual planning remains available. Halal suggestions omit uncertified meat. Refrigerate cooked food promptly (within 2 hours), use next-day leftovers only when safely stored, and reheat thoroughly. Rice needs especially prompt cooling. Do not reuse unsafe leftovers.",
@@ -629,6 +650,70 @@ export default function MealPlanner({
           </section>
         );
       })}
+      <section id="meal-prep" className="panel stack">
+        <h3>{t("Meal-prep mode", "Priprema obroka unaprijed")}</h3>
+        <p className="muted">
+          {t(
+            "First scale your planned batch, then weigh the complete cooked food without its container, before removing portions. Measured yield changes water-weight density, not ingredient totals or groceries. All allocated portions and unassigned leftovers keep their share. Saved diary snapshots never change; re-entering the same total does nothing.",
+            "Prvo prilagodite planiranu turu, zatim izvagajte svu gotovu hranu bez posude, prije odvajanja porcija. Izmjerena masa mijenja nutritivnu gustoću zbog vode, ne ukupne sastojke ili kupovinu. Raspoređene porcije i neraspoređeni ostaci zadržavaju svoj udio. Sačuvani unosi dnevnika se ne mijenjaju; ponovni unos iste mase ništa ne mijenja.",
+          )}
+        </p>
+        <p className="muted">
+          {t(
+            "Limits: batch above 0 to 100,000 g; each allocated portion above 0 to 10,000 g. A measurement is not a change in ingredients: use scaling if you cooked more or less food.",
+            "Granice: tura veća od 0 do 100.000 g; svaka raspoređena porcija veća od 0 do 10.000 g. Mjerenje ne mijenja sastojke: koristite skaliranje ako kuhate više ili manje hrane.",
+          )}
+        </p>
+        {pendingBatch.current && (
+          <div className="notice">
+            <p>{t("A batch save is incomplete. Retry the same snapshot before making other changes. Keep this page open.", "Spremanje ture nije dovršeno. Ponovite spremanje istog snimka prije drugih izmjena. Ostavite ovu stranicu otvorenom.")}</p>
+            <button className="btn primary" disabled={saving} onClick={() => void savePreparedBatch()}>
+              {t("Retry batch save", "Ponovi spremanje ture")}
+            </button>
+          </div>
+        )}
+        {batches.map((batch) => {
+          const allocated = state.mealPlans.filter((p) => p.batchId === batch.batchId);
+          return (
+            <details className="list-item stack" key={batch.batchId}>
+              <summary>{batch.recipe.name} · {batch.cookDate}</summary>
+              <p>
+                {t("Current yield used for portions (planned until measured)", "Trenutna masa za porcije (planirana do mjerenja)")}: {n(batch.batchGrams, 1)} g ·{" "}
+                {allocated.length} {t("allocated portions", "raspoređenih porcija")} ·{" "}
+                {n(batchRemaining(batch, state.mealPlans), 1)} g {t("unassigned", "neraspoređeno")}
+              </p>
+              <form className="row wrap" onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                prepare(batch, Number(data.get("grams")), "scale");
+              }}>
+                <label className="field">
+                  {t("Planned batch total g (scales ingredients and portions)", "Planirana ukupna masa g (skalira sastojke i porcije)")}
+                  <input name="grams" type="number" step="any" min="0.01" max="100000" required disabled={busy}
+                    defaultValue={batch.batchGrams} key={`scale:${batch.batchId}:${batch.batchGrams}`} />
+                </label>
+                <button className="btn secondary" disabled={busy}>{t("Scale planned batch", "Prilagodi planiranu turu")}</button>
+              </form>
+              <form className="row wrap" onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                prepare(batch, Number(data.get("grams")), "measured");
+              }}>
+                <label className="field">
+                  {t("Actual measured cooked total g (same ingredients)", "Stvarna izmjerena gotova masa g (isti sastojci)")}
+                  <input name="grams" type="number" step="any" min="0.01" max="100000" required disabled={busy}
+                    defaultValue={batch.batchGrams} key={`measured:${batch.batchId}:${batch.batchGrams}`} />
+                </label>
+                <button className="btn primary" disabled={busy}>{t("Apply measured yield", "Primijeni izmjerenu masu")}</button>
+              </form>
+              <p className="muted">
+                ≈ {n(recipeFood(batch.recipe).calories, 1)} kcal / 100 g ·{" "}
+                {n(recipeFood(batch.recipe).protein, 1)} g {t("protein / 100 g", "proteina / 100 g")}
+              </p>
+            </details>
+          );
+        })}
+      </section>
       <section className="panel stack">
         <h3>{t("Batch groceries", "Kupovina po turama")}</h3>
         <p className="muted">

@@ -35,6 +35,7 @@ import {
   repeatWorkout,
   targetFor,
 } from "./progression";
+import { addSuggestedWarmups, suggestedWarmups } from "./warmup";
 
 const newSet = emptySet;
 export default function Train({
@@ -548,6 +549,7 @@ export default function Train({
                   profile.loadIncrement,
                   lang,
                 );
+              const warmups = exercise ? suggestedWarmups(exercise, entry) : [];
               return (
                 <article
                   className="stack session-exercise"
@@ -601,6 +603,78 @@ export default function Train({
                         "Vrijednosti su prijedlozi, ne završen rad.",
                       )}
                     </p>
+                  )}
+                  {exercise && !draft.finishedAt && !entry.skipped && (
+                    <details className="notice">
+                      <summary>{t("Warm-up guidance", "Vodič za zagrijavanje")}</summary>
+                      <div className="stack">
+                        <p>
+                          {t(
+                            "Start with 3–5 minutes of easy walking or marching and comfortable joint movements. You should still be able to talk easily.",
+                            "Počnite s 3–5 minuta laganog hodanja ili marširanja i ugodnih pokreta zglobova. Trebali biste moći lako razgovarati.",
+                          )}
+                        </p>
+                        <p>
+                          {exercise.timed
+                            ? t(
+                                "Practise a short, easy hold, using more support if needed. Stop well before fatigue; do not test your maximum.",
+                                "Probajte kratko, lagano zadržavanje uz dodatni oslonac po potrebi. Stanite prije umora; ne testirajte maksimum.",
+                              )
+                            : exercise.equipment === "bodyweight"
+                              ? t(
+                                  "Practise a few easy repetitions with support or a smaller comfortable range if needed. Keep plenty of repetitions in reserve.",
+                                  "Probajte nekoliko laganih ponavljanja uz oslonac ili manji ugodan raspon po potrebi. Ostavite dosta ponavljanja u rezervi.",
+                                )
+                              : exercise.equipment === "bands"
+                                ? t(
+                                    "Practise a few easy repetitions with a lighter band or less tension. Keep kg at 0 and record the band in session notes.",
+                                    "Probajte nekoliko laganih ponavljanja s lakšom trakom ili manjom napetošću. Ostavite kg na 0 i upišite traku u bilješke treninga.",
+                                  )
+                                : t(
+                                    "Suggested loads use about 50% and 70% of your first working-set kg, rounded down. Use the same load convention shown above, not combined dumbbell weight. These are starting points, not equipment guarantees: adjust to available light weights, including the bar, or practise unloaded instead.",
+                                    "Predložene težine koriste oko 50% i 70% kg prve radne serije, zaokruženo naniže. Koristite gore navedeni način unosa, ne zbir težina bučica. To su početni prijedlozi, ne garancija dostupne opreme: prilagodite laganim težinama, uključujući šipku, ili vježbajte bez opterećenja.",
+                                  )}
+                        </p>
+                        <p className="muted">
+                          {t(
+                            "Move comfortably, rest as needed, and stop if you feel pain or dizziness. Edit preparation sets below; mark Done only after doing them. Warm-ups do not count toward working-set progress.",
+                            "Krećite se ugodno, odmorite po potrebi i stanite ako osjetite bol ili vrtoglavicu. Prilagodite serije zagrijavanja ispod; označite Gotovo tek nakon izvođenja. Zagrijavanje se ne računa u napredak radnih serija.",
+                          )}
+                        </p>
+                        {entry.sets.some((set) => set.warmup) ? (
+                          <p>{t("Warm-up sets are already in this log; adjust them below.", "Serije zagrijavanja su već u dnevniku; prilagodite ih ispod.")}</p>
+                        ) : warmups.length > 0 ? (
+                          <>
+                            <p>
+                              {t("Suggested preparation: ", "Predloženo zagrijavanje: ")}
+                              {warmups.map((set) => set.seconds
+                                ? `${set.seconds}s`
+                                : `${set.reps} × ${set.load}kg`).join(" · ")}
+                            </p>
+                            <button
+                              className="btn small"
+                              onClick={() => {
+                                const current = latest.current?.exercises[index];
+                                if (!current || current.exerciseId !== exercise.id) return;
+                                const sets = addSuggestedWarmups(exercise, current);
+                                if (sets !== current.sets) updateExercise(index, { sets });
+                              }}
+                            >
+                              {t("Add suggested warm-up sets", "Dodaj predložene serije zagrijavanja")}
+                            </button>
+                          </>
+                        ) : (
+                          <p>
+                            {entry.sets.length >= 30
+                              ? t("This exercise has reached the 30-set limit.", "Ova vježba je dostigla ograničenje od 30 serija.")
+                              : t(
+                                  "Enter a positive first working-set load to see lighter suggestions. If no suitable lighter weight is available, practise easy movements and log a warm-up manually with Add set.",
+                                  "Unesite pozitivno opterećenje prve radne serije za lakše prijedloge. Ako nema prikladne lakše težine, probajte lagane pokrete i ručno dodajte zagrijavanje kroz Dodaj seriju.",
+                                )}
+                          </p>
+                        )}
+                      </div>
+                    </details>
                   )}
                   {!entry.skipped && (
                     <div

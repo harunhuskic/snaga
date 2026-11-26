@@ -7,6 +7,7 @@ import { z } from "zod";
 import { emptyData, schemas } from "./domain";
 import type { AppData, EntityKind, EntityMap } from "./domain";
 
+import { clearPhotos } from "./progress-photos";
 interface BackupRecord {
   kind: EntityKind;
   id: string;
@@ -805,6 +806,7 @@ export function createStore(): StoreController {
           });
           current(token);
           if (error) throw error;
+          await clearPhotos(owner);
           await persist(
             [],
             rows.map((row) => row.key),
@@ -836,6 +838,7 @@ export function createStore(): StoreController {
         ++epoch;
         token = epoch;
         current(token);
+        await clearPhotos(owner);
         await persist(
           [],
           rows.map((row) => row.key),

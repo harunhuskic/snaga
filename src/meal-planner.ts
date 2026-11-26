@@ -1,4 +1,5 @@
 import {
+  mealPlanSchema,
   localDate,
   nutrition,
   recipeFood,
@@ -441,4 +442,40 @@ export function resizedPortion(
     grams: p.id === plan.id ? grams : p.grams,
     batchGrams,
   }));
+}
+
+export function preparedBatch(
+  plan: MealPlan,
+  batchGrams: number,
+  plans: MealPlan[],
+  mode: "scale" | "measured",
+): MealPlan[] {
+  if (!Number.isFinite(batchGrams) || batchGrams <= 0 || batchGrams > 100000)
+    throw new Error("Batch must be greater than 0 up to 100,000 g / Tura mora biti veća od 0 do 100.000 g");
+  const batch = plans.filter((p) => p.batchId === plan.batchId);
+  let recipe = plan.recipe;
+  if (mode === "measured" && batchGrams !== plan.batchGrams) {
+    const ingredients = recipe.ingredients.map((i) => ({
+      ...i,
+      grams: i.grams * plan.batchGrams / recipe.cookedGrams,
+    }));
+    // Keep the batch snapshot within recipe limits without changing its density.
+    const divisor = Math.max(1, ...ingredients.map((i) => i.grams / 10000));
+    recipe = {
+      ...recipe,
+      cookedGrams: batchGrams / divisor,
+      ingredients: ingredients.map((i) => ({ ...i, grams: i.grams / divisor })),
+    };
+  }
+  return batch.map((p) => {
+    const parsed = mealPlanSchema.safeParse({
+      ...p,
+      recipe,
+      grams: p.grams * (batchGrams / p.batchGrams),
+      batchGrams,
+    });
+    if (!parsed.success)
+      throw new Error("Each allocated portion must stay above 0 and at most 10,000 g / Svaka raspoređena porcija mora ostati veća od 0 i najviše 10.000 g");
+    return parsed.data;
+  });
 }

@@ -35,6 +35,7 @@ import { useFitnessStore } from "./store";
 import type { FitnessStore } from "./store";
 import WeeklyCheckIn, { ProgressSummary } from "./WeeklyCheckIn";
 import Reminders from "./Reminders";
+import ProgressPhotos from "./ProgressPhotos";
 import { dueReminders } from "./reminder-utils";
 import {
   foodName,
@@ -509,7 +510,7 @@ function Today({
   );
 }
 
-function Progress({ state, lang, save, remove, notify }: ViewProps) {
+function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps & { photoOwner: string }) {
   const t = (en: string, bs: string) => tr(lang, en, bs);
   const [date, setDate] = useState(today());
   const [weight, setWeight] = useState("");
@@ -616,6 +617,7 @@ function Progress({ state, lang, save, remove, notify }: ViewProps) {
         </div>
       </div>
       <ProgressSummary state={state} lang={lang} />
+      <ProgressPhotos key={photoOwner} owner={photoOwner} lang={lang} />
       <WeeklyCheckIn
         state={state}
         lang={lang}
@@ -1152,6 +1154,7 @@ function SettingsView({
               "Redovno izvezi dnevnik. Sistem ili brisanje podataka preglednika može ukloniti lokalne unose. Kopije sadrže lične podatke—čuvaj ih privatno.",
             )}
           </p>
+          <p className="muted">{t("Private progress photos are excluded. Download them separately in Progress.", "Privatne fotografije napretka nisu uključene. Preuzmite ih posebno u Napretku.")}</p>
           <div className="row wrap">
             <button
               className="btn secondary"
@@ -1303,8 +1306,8 @@ function SettingsView({
                 if (
                   confirm(
                     t(
-                      "Delete this device’s current journal? Export a backup first. This does not delete cloud records; syncing can download them again.",
-                      "Obrisati trenutni dnevnik uređaja? Prvo izvezi kopiju. Ovo ne briše podatke u oblaku; sinhronizacija ih može ponovo preuzeti.",
+                      "Delete this device’s current journal AND its local progress photos? Export your journal and download photos first. This does not delete cloud records; syncing can download the journal again, but not photos.",
+                      "Obrisati trenutni dnevnik uređaja I njegove lokalne fotografije napretka? Prvo izvezite dnevnik i preuzmite fotografije. Ovo ne briše podatke u oblaku; dnevnik se može ponovo preuzeti, ali ne fotografije.",
                     ),
                   )
                 )
@@ -1321,8 +1324,8 @@ function SettingsView({
                   if (
                     confirm(
                       t(
-                        "Permanently delete your signed-in cloud account and ALL its journal data? This cannot be undone.",
-                        "Trajno obrisati prijavljeni račun i SVE podatke njegovog dnevnika? Ovo se ne može poništiti.",
+                        "Permanently delete your signed-in cloud account, ALL its journal data and this account’s progress photos on THIS device? Photos on other devices are local and cannot be erased remotely. This cannot be undone.",
+                        "Trajno obrisati prijavljeni račun, SVE podatke dnevnika i fotografije napretka ovog računa na OVOM uređaju? Fotografije na drugim uređajima su lokalne i ne mogu se izbrisati na daljinu. Ovo se ne može poništiti.",
                       ),
                     )
                   )
@@ -1723,7 +1726,7 @@ function FitnessApp() {
           ) : tab === "food" ? (
             <FoodView {...props} />
           ) : tab === "progress" ? (
-            <Progress {...props} />
+            <Progress {...props} photoOwner={store.cloud.userId ?? "guest"} />
           ) : (
             <SettingsView
               store={store}

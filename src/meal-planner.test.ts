@@ -10,6 +10,7 @@ import {
   plannedLog,
   planTotals,
   portionGrams,
+  preparedBatch,
   resizedPortion,
   unknownAllergies,
 } from "./meal-planner";
@@ -54,6 +55,82 @@ const plan = mealPlanSchema.parse({
 });
 
 describe("weekly meal planning", () => {
+  it("corrects measured water-weight density without changing nutrients or groceries", () => {
+    const next = { ...plan, id: "next", grams: 140, date: "2026-11-27" };
+    const batch = [plan, next];
+    const diarySnapshot = plannedLog(plan);
+    const before = structuredClone(batch);
+    const measured = preparedBatch(plan, 420, batch, "measured");
+    expect(measured.map((p) => p.grams)).toEqual([210, 105]);
+    expect(batchRemaining(measured[0], measured)).toBe(105);
+    for (const nutrient of ["calories", "protein", "carbs", "fat", "fibre"] as const) {
+      expect(planTotals(measured)[nutrient]).toBeCloseTo(planTotals(batch)[nutrient]);
+      const density = recipeFood(recipe)[nutrient];
+      if (density !== null)
+        expect(recipeFood(measured[0].recipe)[nutrient]).toBeCloseTo(density * 560 / 420);
+    }
+    const groceries = groceryList(measured);
+    groceryList(batch).forEach((item, index) => {
+      expect(groceries[index].grams).toBeCloseTo(item.grams);
+      if (item.cost === null) expect(groceries[index].cost).toBeNull();
+      else expect(groceries[index].cost).toBeCloseTo(item.cost);
+    });
+    measured.forEach((p) => expect(p.recipe).toEqual(measured[0].recipe));
+    expect(batch).toEqual(before);
+    expect(diarySnapshot).toEqual(plannedLog(plan));
+    expect(diarySnapshot.grams).toBe(280);
+    expect(plannedLog(measured[0]).id).toBe(diarySnapshot.id);
+  });
+  it("scales ingredients and portions once, then keeps measurements idempotent", () => {
+    const batch = [plan, { ...plan, id: "next", grams: 140 }];
+    const scaled = preparedBatch(plan, 1120, batch, "scale");
+    expect(scaled.map((p) => p.grams)).toEqual([560, 280]);
+    expect(batchRemaining(scaled[0], scaled)).toBe(280);
+    expect(planTotals(scaled).calories).toBeCloseTo(planTotals(batch).calories * 2);
+    groceryList(scaled).forEach((item, index) =>
+      expect(item.grams).toBeCloseTo(groceryList(batch)[index].grams * 2),
+    );
+    expect(preparedBatch(scaled[0], 1120, scaled, "scale")).toEqual(scaled);
+    const measured = preparedBatch(scaled[0], 840, scaled, "measured");
+    expect(preparedBatch(measured[0], 840, measured, "measured")).toEqual(measured);
+    const corrected = preparedBatch(measured[0], 700, measured, "measured");
+    expect(planTotals(corrected).calories).toBeCloseTo(planTotals(scaled).calories);
+    groceryList(corrected).forEach((item, index) =>
+      expect(item.grams).toBeCloseTo(groceryList(scaled)[index].grams),
+    );
+    const retry = preparedBatch(plan, 420, batch, "measured");
+    const partial = [retry[0], batch[1]];
+    expect(preparedBatch(retry[0], 420, partial, "measured")).toEqual(retry);
+    expect(preparedBatch(batch[1], 420, partial, "measured")).toEqual(retry);
+    const saved = new Map(partial.map((p) => [p.id, p]));
+    // Persistence retries upsert the retained result, not a second scale operation.
+    retry.forEach((p) => saved.set(p.id, p));
+    retry.forEach((p) => saved.set(p.id, p));
+    expect([...saved.values()]).toEqual(retry);
+  });
+  it("retains measured density for generated slots and leftover portion edits", () => {
+    const week = generateWeek("2026-11-26", profile, []);
+    const first = week[0];
+    const measured = preparedBatch(first, first.batchGrams * 0.8, [first], "measured");
+    const filled = generateWeek("2026-11-26", profile, [], measured);
+    const batch = [...measured, ...filled.filter((p) => p.batchId === first.batchId)];
+    expect(batch.every((p) => p.recipe === measured[0].recipe)).toBe(true);
+    expect(batchRemaining(measured[0], batch)).toBeCloseTo(0);
+    const smaller = resizedPortion(measured[0], measured[0].grams / 2, batch);
+    expect(batchRemaining(smaller[0], smaller)).toBeCloseTo(measured[0].grams / 2);
+    expect(groceryList(smaller)).toEqual(groceryList(batch));
+  });
+  it("rejects invalid batch totals and oversize allocated portions", () => {
+    for (const grams of [0, -1, NaN, Infinity, 100001])
+      expect(() => preparedBatch(plan, grams, [plan], "measured")).toThrow();
+    expect(() => preparedBatch(plan, 100000, [plan], "scale")).toThrow();
+    const huge = { ...plan, batchGrams: 100000, grams: 1000 };
+    const measured = preparedBatch(huge, 90000, [huge], "measured");
+    expect(mealPlanSchema.safeParse(measured[0]).success).toBe(true);
+    groceryList(measured).forEach((item, index) =>
+      expect(item.grams).toBeCloseTo(groceryList([huge])[index].grams),
+    );
+  });
   it("expands a batch once when increasing portions and retains leftovers when shrinking", () => {
     const next = { ...plan, id: "next", date: "2026-11-27" };
     const resized = resizedPortion(plan, 400, [plan, next]);

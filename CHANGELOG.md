@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added conservative, editable warm-up suggestions that stay separate from working-set progress.
+- Added meal-prep scaling and measured cooked-yield correction without rewriting diary history or changing grocery totals for water loss.
+- Added device-only private progress photos with local-storage consent, dated views, notes, comparison, downloads and owner-scoped deletion.
+- Added local nutrition-label photo OCR, editable detections, explicit gram-basis conversion and mandatory final review; images are never uploaded or retained.
+
 ## 0.2.0 — 2026-11-26
 
 - Added direct public technique guides for all 42 exercises with source provenance.

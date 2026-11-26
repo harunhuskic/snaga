@@ -29,6 +29,7 @@ import {
 import { foods } from "./foods";
 import MealPlanner from "./MealPlanner";
 import BarcodeScanner from "./BarcodeScanner";
+import NutritionLabelPhoto from "./NutritionLabelPhoto";
 import { reviewEntries, isDayComplete } from "./weekly-review";
 
 const meals = ["breakfast", "lunch", "dinner", "snack"] as const;
@@ -46,6 +47,8 @@ type FoodDraft = {
   allergens: string;
   source: string;
   estimated: boolean;
+  photoImported?: boolean;
+  labelReviewed?: boolean;
 };
 const blankFood = (): FoodDraft => ({
   id: uid(),
@@ -101,6 +104,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const [snapshot, setSnapshot] = useState<FoodItem | null>(null);
   const [editingLog, setEditingLog] = useState<FoodLog | null>(null);
   const [draft, setDraft] = useState<FoodDraft | null>(null);
+  const [labelPhoto, setLabelPhoto] = useState(false);
   const [recipe, setRecipe] = useState<{
     id: string;
     name: string;
@@ -201,6 +205,11 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   async function saveFood(event: FormEvent) {
     event.preventDefault();
     if (!draft) return;
+    if (draft.photoImported && !draft.labelReviewed)
+      return validation(t(
+        "Review the completed per-100 g values against the label and tick the review checkbox before saving.",
+        "Provjerite dopunjene vrijednosti na 100 g s deklaracijom i označite potvrdu provjere prije spremanja.",
+      ));
     const parsed = foodSchema.safeParse({
       ...draft,
       name: draft.name.trim(),
@@ -923,6 +932,25 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               </div>
             ))}
           </section>
+          <button type="button" className="btn secondary" onClick={() => setLabelPhoto(true)}>
+            {t("Read nutrition label photo", "Pročitaj fotografiju deklaracije")}
+          </button>
+          {labelPhoto && <NutritionLabelPhoto
+            lang={lang}
+            onClose={() => setLabelPhoto(false)}
+            onReview={(values) => {
+              const next = blankFood();
+              for (const key of macroKeys) next[key] = values[key] === null ? "" : String(values[key]);
+              setDraft({
+                ...next,
+                source: "Package label photo OCR — manually reviewed / OCR fotografije deklaracije — ručno provjereno",
+                photoImported: true,
+                labelReviewed: false,
+              });
+              setLabelPhoto(false);
+              setError("");
+            }}
+          />}
           <form className="panel stack" onSubmit={barcodeLookup}>
             <h2>
               <Barcode size={20} />{" "}
@@ -980,7 +1008,10 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
       )}
       {draft && (
         <section className="panel stack">
-          <form onSubmit={saveFood} className="stack">
+          <form onSubmit={saveFood} className="stack" onChange={(event) => {
+            if (draft.photoImported && !(event.target instanceof HTMLInputElement && event.target.name === "labelReview"))
+              setDraft(current => current ? { ...current, labelReviewed: false } : null);
+          }}>
             <div className="panel-head">
               <h2>
                 {t("Food editor · per 100 g", "Uredi namirnicu · na 100 g")}
@@ -1081,6 +1112,19 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 "Izmjena namirnice ne mijenja ranije unose dnevnika ni sastojke recepata.",
               )}
             </p>
+            {draft.photoImported && <label className="row">
+              <input
+                type="checkbox"
+                name="labelReview"
+                required
+                checked={draft.labelReviewed ?? false}
+                onChange={event => setDraft({ ...draft, labelReviewed: event.target.checked })}
+              />
+              {t(
+                "I reviewed these final values against the package, confirmed the per-100 g conversion, and manually filled missing required nutrients. Blank fibre means unknown.",
+                "Provjerio/la sam konačne vrijednosti s pakovanjem, potvrdio/la pretvaranje na 100 g i ručno dopunio/la obavezne nutrijente koji nedostaju. Prazna vlakna znači nepoznato.",
+              )}
+            </label>}
             <button className="btn primary" disabled={busy}>
               {t("Save food", "Spremi namirnicu")}
             </button>
