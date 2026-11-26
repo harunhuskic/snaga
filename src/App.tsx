@@ -1365,6 +1365,18 @@ function FitnessApp() {
     progress: t("Progress", "Napredak"),
     settings: t("Settings", "Postavke"),
   };
+  if (store.storageFailed)
+    return (
+      <main className="fatal">
+        <h1>{t("Your journal could not be read", "Dnevnik se ne može pročitati")}</h1>
+        <p role="alert">{store.error}</p>
+        <p>{t(
+          "Browser storage is unavailable or contains unreadable data. No data was cleared. We will not create a replacement journal. Retry after checking browser storage permissions.",
+          "Podaci preglednika nisu dostupni ili se ne mogu pročitati. Ništa nije obrisano. Nećemo napraviti zamjenski dnevnik. Provjeri dozvole preglednika i pokušaj ponovo."
+        )}</p>
+        <button className="btn primary" onClick={() => location.reload()}>{t("Retry", "Pokušaj ponovo")}</button>
+      </main>
+    );
   if (
     !store.ready ||
     (!store.state.profile &&

@@ -8,3 +8,4 @@
 - Added optional Supabase sync with revision conflicts, private access policies and account deletion.
 - Added validated backups, first-run recovery, local storage status and offline app assets.
 - No production deployment or paid training content included.
+- Blocked onboarding and writes after a browser-storage open/read failure; retries require reopening the existing journal.

@@ -91,9 +91,11 @@ Live Supabase authentication, two-device synchronization, RLS against a deployed
 
 ### Observed locally on 2026-11-26
 
-- All 16 Vitest tests passed; TypeScript and the production PWA build passed.
+- The original 16 Vitest tests passed; three additional storage-failure regression tests passed after the safety fix. TypeScript and the updated production PWA build passed.
 - Browser journeys verified workout persistence/completion, a 250 g grah entry, cooked-recipe yield, weigh-ins, Bosnian localization, setup resumption and actual first-run backup recovery.
 - Mobile browser viewport at 390 px had no horizontal document overflow.
 - The production service worker controlled the page and reopened onboarding with the browser network set offline.
 - Build emits a bundle-size warning (over 500 kB uncompressed); it is not suppressed.
 - No live cloud database or physical phone was used for these checks.
+- Browser-storage open/read failures show a dedicated retry screen instead of onboarding; journal writes remain locked until a reload successfully reads storage.
+- A browser fault-injection check confirmed that unavailable IndexedDB shows no onboarding form; reopening normally preserved the existing weight and journal.

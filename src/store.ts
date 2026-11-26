@@ -32,6 +32,7 @@ export interface FitnessStore {
   state: AppData;
   ready: boolean;
   error: string | null;
+  storageFailed: boolean;
   status: "local" | "offline" | "syncing" | "synced" | "conflict" | "error";
   save: <K extends EntityKind>(kind: K, data: EntityMap[K]) => Promise<void>;
   remove: (kind: EntityKind, id: string) => Promise<void>;
@@ -204,12 +205,13 @@ interface StoreController {
   getSnapshot: () => FitnessStore;
 }
 
-function createStore(): StoreController {
+export function createStore(): StoreController {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
   const configured = Boolean(url && anonKey);
   let client: SupabaseClient | null = null;
   let db: IDBPDatabase<JournalDB>;
+  let storageOpened = false;
   let owner = "guest";
   let desiredOwner = "guest";
   let epoch = 0;
@@ -260,23 +262,28 @@ function createStore(): StoreController {
       );
   };
   const loadRows = async () => {
-    const loaded = await db.getAllFromIndex("records", "owner", owner);
-    for (const row of loaded) {
-      if (
-        row.owner !== owner ||
-        row.key !== keyOf(owner, row.kind, row.id) ||
-        !kinds.includes(row.kind) ||
-        !idSchema.safeParse(row.id).success ||
-        !Number.isSafeInteger(row.revision) ||
-        row.revision < 0 ||
-        typeof row.dirty !== "boolean" ||
-        !z.string().uuid().safeParse(row.opId).success
-      )
-        throw invalid();
-      if (row.data !== null) validateData(row.kind, row.id, row.data);
-      if (row.conflict) parseRemote(row.conflict);
+    try {
+      const loaded = await db.getAllFromIndex("records", "owner", owner);
+      for (const row of loaded) {
+        if (
+          row.owner !== owner ||
+          row.key !== keyOf(owner, row.kind, row.id) ||
+          !kinds.includes(row.kind) ||
+          !idSchema.safeParse(row.id).success ||
+          !Number.isSafeInteger(row.revision) ||
+          row.revision < 0 ||
+          typeof row.dirty !== "boolean" ||
+          !z.string().uuid().safeParse(row.opId).success
+        )
+          throw invalid();
+        if (row.data !== null) validateData(row.kind, row.id, row.data);
+        if (row.conflict) parseRemote(row.conflict);
+      }
+      rows = loaded;
+    } catch (error) {
+      publish({ storageFailed: true });
+      throw error;
     }
-    rows = loaded;
   };
   const refresh = () => publish({ state: appData(rows), ready: true });
   const persist = async (updated: LocalRecord[], removed: string[] = []) => {
@@ -379,7 +386,7 @@ function createStore(): StoreController {
     return enqueue(async () => {
       try {
         current(token);
-        if (!db || !snapshot.ready)
+        if (!db || !snapshot.ready || snapshot.storageFailed)
           throw new Error("Journal is not ready. / Dnevnik nije spreman.");
         await loadRows();
         current(token);
@@ -498,6 +505,7 @@ function createStore(): StoreController {
     state: emptyData(),
     ready: false,
     error: null,
+    storageFailed: false,
     status: "local",
     save,
     remove,
@@ -672,6 +680,7 @@ function createStore(): StoreController {
             .createIndex("owner", "owner");
         },
       });
+      storageOpened = true;
       if (configured) {
         client = createClient(url!, anonKey!);
         client.auth.onAuthStateChange((_event, session) =>
@@ -683,7 +692,7 @@ function createStore(): StoreController {
       } else adoptSession(null);
       void navigator.storage?.persist?.().catch(() => undefined);
     } catch (error) {
-      publish({ ready: true });
+      publish({ ready: true, storageFailed: !storageOpened || snapshot.storageFailed });
       failure(error);
     }
   })();
