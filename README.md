@@ -38,6 +38,8 @@ Deploy the generated `dist/` directory to a static **HTTPS** host at the domain 
 - IndexedDB persistence, validated JSON backup/export and non-overwriting restore, including recovery from the first-run screen.
 - Optional authenticated cloud synchronization, conflict decisions, tombstones, idempotent operations, account isolation and confirmed account deletion.
 - Installable production PWA, cached app shell/fonts and safe update prompt. Light/dark appearance follows your operating system.
+- Refined UI: compact nutrition/training section controls, reachable food-entry/photo/barcode tools, expandable daily meal lists, shortcuts that preserve the current route, and private-photo entry on demand. Working-set progress excludes warm-ups and skipped exercises. Keyboard skip navigation, explicit language/sync labels, safe-area padding and system light/dark palettes remain available.
+- Design verification used actual browser interactions and screenshots at 320/390 px mobile and 1,365 px desktop: no horizontal page overflow on the five main screens at 320 px, Bosnian navigation, food-draft retention, single OCR panel, meal-prep/settings/photo shortcuts and working-set count updates. All 96 tests and the production build passed. Touch feel, software keyboards and notches still require physical iPhone/Android acceptance.
 
 ## Enable private cross-device sync
 

@@ -183,6 +183,16 @@ export default function MealPlanner({
   }
   return (
     <div className="stack">
+      <nav className="section-links" aria-label={t("Weekly plan sections", "Odjeljci sedmičnog plana")} onClick={event => {
+        const link = (event.target as HTMLElement).closest("a");
+        if (!link) return;
+        event.preventDefault();
+        document.getElementById(link.hash.slice(1))?.scrollIntoView({ block: "start" });
+      }}>
+        <a href="#week-days">{t("Days", "Dani")}</a>
+        <a href="#meal-prep">{t("Meal prep", "Priprema")}</a>
+        <a href="#batch-groceries">{t("Groceries", "Kupovina")}</a>
+      </nav>
       <section className="panel stack">
         <h2>{t("Affordable weekly meals", "Povoljni sedmični obroci")}</h2>
         <p className="notice">
@@ -191,7 +201,6 @@ export default function MealPlanner({
             "Originalni svakodnevni recepti. Mase sastojaka odnose se na navedeno sirovo/suho/kuhano stanje; gotova masa, nutrijenti i BAM cijene su procjene, ne nutritivno potpuna preporuka. Voda mijenja gotovu masu. Izvažite gotovo jelo i prilagodite porcije. Cijene uredite među namirnicama; raniji nutritivni podaci recepata ostaju nepromijenjeni.",
           )}
         </p>
-        <a href="#meal-prep" onClick={event => { event.preventDefault(); document.getElementById("meal-prep")?.scrollIntoView({ block: "start" }); }}>{t("Jump to meal-prep batches ↓", "Prijeđi na ture pripreme obroka ↓")}</a>
         <p className="notice">
           {t(
             "No guarantee of allergen safety. Check packages and cross-contact. Unknown allergy terms pause generation; manual planning remains available. Halal suggestions omit uncertified meat. Refrigerate cooked food promptly (within 2 hours), use next-day leftovers only when safely stored, and reheat thoroughly. Rice needs especially prompt cooling. Do not reuse unsafe leftovers.",
@@ -331,7 +340,7 @@ export default function MealPlanner({
         const total = planTotals(entries);
         const cooking = cookingTime(state.mealPlans, date, recipes);
         return (
-          <section className="panel stack" key={date}>
+          <section id={day === 0 ? "week-days" : undefined} className="panel stack day-card" key={date}>
             <h3>{date}</h3>
             <p>
               ≈ {n(total.calories)} kcal{" "}
@@ -395,6 +404,9 @@ export default function MealPlanner({
                 {t("No planned meals", "Nema planiranih obroka")}
               </p>
             )}
+            <details className="day-meals" open={date === today()}>
+              <summary>{t("Meals", "Obroci")} · {entries.length}</summary>
+              <div className="stack">
             {entries.map((plan) => {
               const known = recipes.find((r) => r.recipe.id === plan.recipe.id);
               const logged = state.foodLogs.some(
@@ -647,6 +659,8 @@ export default function MealPlanner({
                 </div>
               );
             })}
+              </div>
+            </details>
           </section>
         );
       })}
@@ -714,7 +728,7 @@ export default function MealPlanner({
           );
         })}
       </section>
-      <section className="panel stack">
+      <section id="batch-groceries" className="panel stack">
         <h3>{t("Batch groceries", "Kupovina po turama")}</h3>
         <p className="muted">
           {t(

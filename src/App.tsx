@@ -16,7 +16,6 @@ import {
   Home,
   Languages,
   LogOut,
-  Menu,
   Plus,
   RefreshCw,
   Settings as SettingsIcon,
@@ -605,7 +604,7 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
             {t("THE BIGGER PICTURE", "ŠIRA SLIKA")}
           </span>
           <h1>
-            {t("Progress, not perfection", "Napredak, ne savršenstvo")}
+            {t("Your progress", "Tvoj napredak")}
             <span className="accent">.</span>
           </h1>
           <p className="muted">
@@ -616,15 +615,13 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </p>
         </div>
       </div>
-      <ProgressSummary state={state} lang={lang} />
-      <ProgressPhotos key={photoOwner} owner={photoOwner} lang={lang} />
-      <WeeklyCheckIn
-        state={state}
-        lang={lang}
-        save={save}
-        remove={remove}
-        notify={notify}
-      />
+      <nav className="section-links" aria-label={t("Progress sections", "Odjeljci napretka")}>
+        {[
+          ["weight-journal", t("Weight & waist", "Težina i struk")],
+          ["weekly-review", t("Weekly review", "Sedmični pregled")],
+          ["progress-photos", t("Private photos", "Privatne fotografije")],
+        ].map(([id, label]) => <a key={id} href={`#${id}`} onClick={event => { event.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: "start" }); }}>{label}<ArrowRight size={14} aria-hidden="true" /></a>)}
+      </nav>
       <div className="stats-grid">
         <div className="panel stat">
           <span className="stat-label">
@@ -650,7 +647,7 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </strong>
         </div>
       </div>
-      <div className="progress-grid">
+      <div className="progress-grid" id="weight-journal">
         <section className="panel">
           <div className="panel-head">
             <div>
@@ -891,6 +888,7 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </div>
         )}
       </section>
+      <ProgressSummary state={state} lang={lang} />
       <section className="panel">
         <h2>{t("Strength milestones", "Koraci u snazi")}</h2>
         <p className="muted">
@@ -923,6 +921,10 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </p>
         )}
       </section>
+      <section id="weekly-review" aria-label={t("Weekly review", "Sedmični pregled")}>
+        <WeeklyCheckIn state={state} lang={lang} save={save} remove={remove} notify={notify} />
+      </section>
+      <ProgressPhotos key={photoOwner} owner={photoOwner} lang={lang} />
     </>
   );
 }
@@ -959,7 +961,7 @@ function SettingsView({
         <div>
           <span className="eyebrow">{t("YOUR OWN SPACE", "TVOJ PROSTOR")}</span>
           <h1>
-            {t("Make it yours", "Po tvojoj mjeri")}
+            {t("Settings", "Postavke")}
             <span className="accent">.</span>
           </h1>
           <p className="muted">
@@ -970,6 +972,14 @@ function SettingsView({
           </p>
         </div>
       </div>
+      <nav className="section-links" aria-label={t("Settings sections", "Odjeljci postavki")}>
+        {[
+          ["cloud-settings", t("Sync", "Sinhronizacija")],
+          ["backup-settings", t("Backups", "Kopije")],
+          ["phone-settings", t("Install on phone", "Instaliraj na telefon")],
+          ["privacy-settings", t("Privacy", "Privatnost")],
+        ].map(([id, label]) => <a key={id} href={`#${id}`} onClick={event => { event.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: "start" }); }}>{label}<ArrowRight size={14} aria-hidden="true" /></a>)}
+      </nav>
       <div className="settings-grid">
         <section className="panel">
           <div className="panel-head">
@@ -1001,7 +1011,7 @@ function SettingsView({
         </section>
         <section className="panel">
           <div className="panel-head">
-            <h2>{t("Cloud sync", "Sinhronizacija")}</h2>
+            <h2 id="cloud-settings">{t("Cloud sync", "Sinhronizacija")}</h2>
             <Cloud size={19} />
           </div>
           {!store.cloud.configured ? (
@@ -1145,7 +1155,7 @@ function SettingsView({
         </section>
         <section className="panel">
           <div className="panel-head">
-            <h2>{t("Backups & restore", "Sigurnosne kopije")}</h2>
+            <h2 id="backup-settings">{t("Backups & restore", "Sigurnosne kopije")}</h2>
             <ShieldCheck size={19} />
           </div>
           <p className="muted">
@@ -1214,7 +1224,7 @@ function SettingsView({
         </section>
         <section className="panel">
           <div className="panel-head">
-            <h2>{t("Install on your phone", "Instaliraj na telefon")}</h2>
+            <h2 id="phone-settings">{t("Install on your phone", "Instaliraj na telefon")}</h2>
             <Home size={19} />
           </div>
           <ol className="install-steps">
@@ -1254,7 +1264,7 @@ function SettingsView({
           notify={notify}
           userId={store.cloud.userId}
         />
-        <section className="panel privacy-panel">
+        <section className="panel privacy-panel" id="privacy-settings">
           <h2>{t("Privacy & limitations", "Privatnost i ograničenja")}</h2>
           <p>
             {t(
@@ -1380,7 +1390,6 @@ function FitnessApp() {
   );
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState("");
-  const [menu, setMenu] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPending, setLoginPending] = useState(false);
   const {
@@ -1412,7 +1421,6 @@ function FitnessApp() {
   const setTab = (next: Tab) => {
     location.hash = next;
     setTabState(next);
-    setMenu(false);
     window.scrollTo({ top: 0 });
   };
   const names = {
@@ -1586,7 +1594,8 @@ function FitnessApp() {
   };
   return (
     <div className="app-shell">
-      <aside className={"sidebar " + (menu ? "open" : "")}>
+      <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{t("Skip to content", "Prijeđi na sadržaj")}</a>
+      <aside className="sidebar">
         <a href="#today" className="brand" onClick={() => setTab("today")}>
           <span className="brand-symbol">
             s<span>•</span>
@@ -1642,13 +1651,7 @@ function FitnessApp() {
       <div className="main-shell">
         <header className="topbar">
           <div className="row">
-            <button
-              className="icon-btn mobile-menu"
-              aria-label={t("Toggle navigation", "Otvori navigaciju")}
-              onClick={() => setMenu(!menu)}
-            >
-              {menu ? <X size={21} /> : <Menu size={21} />}
-            </button>
+            <a className="mobile-brand brand" href="#today" onClick={() => setTab("today")}>snaga<span className="brand-dot">.</span></a>
             <span className="breadcrumb">
               {t("Your journal", "Tvoj dnevnik")}
               <ChevronRight size={13} />
@@ -1663,6 +1666,8 @@ function FitnessApp() {
                   ? "warning"
                   : "")
               }
+              aria-label={statuses[store.status] ?? store.status}
+              title={statuses[store.status] ?? store.status}
               onClick={() => setTab("settings")}
             >
               {store.cloud.userEmail ? (
@@ -1678,6 +1683,8 @@ function FitnessApp() {
                 <button
                   key={l}
                   className={lang === l ? "selected" : ""}
+                  aria-pressed={lang === l}
+                  aria-label={l === "en" ? "English" : "Bosanski"}
                   onClick={async () => {
                     try {
                       await store.save("profile", {
@@ -1696,7 +1703,7 @@ function FitnessApp() {
             </div>
           </div>
         </header>
-        <main className="main-content" id="main">
+        <main className="main-content" id="main" tabIndex={-1}>
           {store.error && (
             <div role="alert" className="error">
               {store.error}

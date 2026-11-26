@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Camera } from "lucide-react";
 import { today, tr, uid, type Lang } from "./domain";
 import { deletePhoto, listPhotos, preparePhoto, savePhoto, type ProgressPhoto } from "./progress-photos";
 
@@ -45,10 +46,15 @@ export default function ProgressPhotos({ owner, lang }: { owner: string; lang: L
   }
   const draft: ProgressPhoto | null = image ? { id: "preview", owner, date, view, notes, image } : null;
   return <section id="progress-photos" className="panel stack">
-    <h2>{t("Private progress photos", "Privatne fotografije napretka")}</h2>
-    <p className="notice">{t("Stored only in this browser, separated by signed-in account (or device journal). Never uploaded or included in journal backups. Not encrypted: anyone with access to this browser may view them. Clearing site storage can erase them. Download each photo privately before changing devices. Photos are resized and location metadata removed; no body-fat or medical analysis.", "Spremaju se samo u ovom pregledniku, odvojeno po računu (ili dnevniku uređaja). Nikad se ne šalju niti uključuju u kopiju dnevnika. Nisu šifrirane: osobe s pristupom pregledniku mogu ih vidjeti. Brisanje podataka stranice ih može izbrisati. Privatno preuzmite svaku fotografiju prije promjene uređaja. Slike se smanjuju i uklanjaju se lokacijski metapodaci; bez procjene masnog tkiva ili medicinske analize.")}</p>
+    <div className="photo-heading">
+      <Camera aria-hidden="true" />
+      <div><h2>{t("Private progress photos", "Privatne fotografije napretka")}</h2><p className="muted">{t("Your visual journal. Only on this device, never synced.", "Tvoj vizuelni dnevnik. Samo na ovom uređaju, bez sinhronizacije.")}</p></div>
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!loaded && !error && <p role="status">{t("Loading private photos…", "Učitavanje privatnih fotografija…")}</p>}
+    <details className="photo-entry">
+      <summary>{t("Add a progress photo", "Dodaj fotografiju napretka")}</summary>
+    <p className="notice">{t("Stored only in this browser, separated by signed-in account (or device journal). Never uploaded or included in journal backups. Not encrypted: anyone with access to this browser may view them. Clearing site storage can erase them. Download each photo privately before changing devices. Photos are resized and location metadata removed; no body-fat or medical analysis.", "Spremaju se samo u ovom pregledniku, odvojeno po računu (ili dnevniku uređaja). Nikad se ne šalju niti uključuju u kopiju dnevnika. Nisu šifrirane: osobe s pristupom pregledniku mogu ih vidjeti. Brisanje podataka stranice ih može izbrisati. Privatno preuzmite svaku fotografiju prije promjene uređaja. Slike se smanjuju i uklanjaju se lokacijski metapodaci; bez procjene masnog tkiva ili medicinske analize.")}</p>
     <form className="stack" onSubmit={event => {
       event.preventDefault();
       if (!image || !consent || !loaded) return;
@@ -77,6 +83,7 @@ export default function ProgressPhotos({ owner, lang }: { owner: string; lang: L
       <label className="row"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />{t("Save this sensitive photo locally on this device; I understand it is not cloud-backed or encrypted.", "Spremi ovu osjetljivu fotografiju lokalno na ovom uređaju; razumijem da nije šifrirana niti ima kopiju u oblaku.")}</label>
       <button className="btn primary" disabled={busy || !loaded || !image || !consent}>{busy ? t("Processing…", "Obrada…") : t("Save private photo", "Spremi privatnu fotografiju")}</button>
     </form>
+    </details>
     <button className="btn secondary" onClick={() => setVisible(!visible)} aria-expanded={visible}>{visible ? t("Hide saved photos", "Sakrij spremljene fotografije") : t("Show saved photos", "Prikaži spremljene fotografije")} ({photos.length})</button>
     {visible && <>
       <p className="muted">{t("Use similar lighting, distance and pose. Select two photos to compare side by side.", "Koristite slično osvjetljenje, udaljenost i pozu. Odaberite dvije fotografije za poređenje.")}</p>

@@ -6,6 +6,9 @@
 - Added meal-prep scaling and measured cooked-yield correction without rewriting diary history or changing grocery totals for water loss.
 - Added device-only private progress photos with local-storage consent, dated views, notes, comparison, downloads and owner-scoped deletion.
 - Added local nutrition-label photo OCR, editable detections, explicit gram-basis conversion and mandatory final review; images are never uploaded or retained.
+- Refined light/dark design with a slate navigation rail, compact section controls, clearer workout-set progress and mobile-safe touch targets.
+- Moved food entry and recognition tools above the library; added in-page shortcuts and expandable daily meals without hiding nutrition/safety warnings.
+- Prioritized weigh-ins on Progress and made private photo entry optional to expand; no journal or nutrition data migration.
 
 ## 0.2.0 — 2026-11-26
 

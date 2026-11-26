@@ -122,6 +122,9 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const request = useRef<AbortController | null>(null);
   const lock = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (draft) document.getElementById("food-editor")?.scrollIntoView({ block: "start" });
+  }, [draft?.id]);
   const catalogue = [
     ...new Map(
       [...foods, ...state.foods].map((food) => [food.id, food]),
@@ -469,15 +472,23 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
             <button
               key={value}
               className={`chip ${tab === value ? "active" : ""}`}
+              aria-label={
+                [
+                  t("Diary", "Dnevnik"),
+                  t("Food library", "Namirnice"),
+                  t("Saved meals", "Spremljena jela"),
+                  t("Weekly plan", "Sedmični plan"),
+                ][index]
+              }
               aria-pressed={tab === value}
               onClick={() => setTab(value)}
             >
               {
                 [
                   t("Diary", "Dnevnik"),
-                  t("Food library", "Namirnice"),
-                  t("Saved meals", "Spremljena jela"),
-                  t("Weekly meal plan", "Sedmični plan obroka"),
+                  t("Foods", "Namirnice"),
+                  t("Meals", "Jela"),
+                  t("Plan", "Plan"),
                 ][index]
               }
             </button>
@@ -488,6 +499,131 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {draft && (
+        <section className="panel stack" id="food-editor">
+          <form onSubmit={saveFood} className="stack" onChange={(event) => {
+            if (draft.photoImported && !(event.target instanceof HTMLInputElement && event.target.name === "labelReview"))
+              setDraft(current => current ? { ...current, labelReviewed: false } : null);
+          }}>
+            <div className="panel-head">
+              <h2>
+                {t("Food editor · per 100 g", "Uredi namirnicu · na 100 g")}
+              </h2>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setDraft(null)}
+              >
+                {t("Close", "Zatvori")}
+              </button>
+            </div>
+            <p className="muted">
+              {t(
+                "Use grams, not servings or millilitres. For liquids weigh 100 g or convert using the product’s density. Blank fibre or price means unknown, not zero.",
+                "Koristite grame, ne porcije ili mililitre. Tečnosti izvažite ili koristite gustoću proizvoda za pretvaranje. Prazna vlakna ili cijena znači nepoznato, ne nula.",
+              )}
+            </p>
+            <div className="form-grid">
+              {(["name", "nameBs"] as const).map((key, index) => (
+                <label className="field" key={key}>
+                  {index
+                    ? t("Bosnian name", "Bosanski naziv")
+                    : t("English name", "Engleski naziv")}
+                  <input
+                    required
+                    maxLength={150}
+                    value={draft[key]}
+                    onChange={(event) =>
+                      setDraft({ ...draft, [key]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
+              {[...macroKeys, "pricePerKg" as const].map((key) => (
+                <label className="field" key={key}>
+                  {key === "pricePerKg"
+                    ? t(
+                        "Illustrative price (BAM/kg)",
+                        "Ilustrativna cijena (BAM/kg)",
+                      )
+                    : `${macroName(key)} ${key === "calories" ? "" : "(g)"} / 100 g`}
+                  <input
+                    type="number"
+                    min="0"
+                    max={
+                      key === "calories" || key === "pricePerKg" ? 1000 : 100
+                    }
+                    step="any"
+                    required={key !== "fibre" && key !== "pricePerKg"}
+                    value={draft[key]}
+                    onChange={(event) =>
+                      setDraft({ ...draft, [key]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="field">
+              {t(
+                "Allergens (blank = unknown; check package)",
+                "Alergeni (prazno = nepoznato; provjerite pakovanje)",
+              )}
+              <input
+                maxLength={500}
+                value={draft.allergens}
+                onChange={(event) =>
+                  setDraft({ ...draft, allergens: event.target.value })
+                }
+              />
+            </label>
+            <label className="field">
+              {t("Source / label notes", "Izvor / bilješke s deklaracije")}
+              <textarea
+                maxLength={500}
+                value={draft.source}
+                onChange={(event) =>
+                  setDraft({ ...draft, source: event.target.value })
+                }
+              />
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={draft.estimated}
+                onChange={(event) =>
+                  setDraft({ ...draft, estimated: event.target.checked })
+                }
+              />
+              {t(
+                "Nutrition is estimated",
+                "Nutritivne vrijednosti su procjena",
+              )}
+            </label>
+            <p className="muted">
+              {t(
+                "Changing a food never rewrites earlier diary entries or recipe ingredients.",
+                "Izmjena namirnice ne mijenja ranije unose dnevnika ni sastojke recepata.",
+              )}
+            </p>
+            {draft.photoImported && <label className="row">
+              <input
+                type="checkbox"
+                name="labelReview"
+                required
+                checked={draft.labelReviewed ?? false}
+                onChange={event => setDraft({ ...draft, labelReviewed: event.target.checked })}
+              />
+              {t(
+                "I reviewed these final values against the package, confirmed the per-100 g conversion, and manually filled missing required nutrients. Blank fibre means unknown.",
+                "Provjerio/la sam konačne vrijednosti s pakovanjem, potvrdio/la pretvaranje na 100 g i ručno dopunio/la obavezne nutrijente koji nedostaju. Prazna vlakna znači nepoznato.",
+              )}
+            </label>}
+            <button className="btn primary" disabled={busy}>
+              {t("Save food", "Spremi namirnicu")}
+            </button>
+          </form>
+        </section>
       )}
       {tab === "diary" && (
         <>
@@ -830,16 +966,87 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
       )}
       {tab === "foods" && (
         <>
+          <section className="panel stack tools-strip" aria-label={t("Food tools", "Alati za namirnice")}>
+            <div>
+              <h2>{t("Add or identify food", "Dodaj ili prepoznaj namirnicu")}</h2>
+              <p className="muted">{t("Create a food, read a package label, or scan a barcode before browsing the library.", "Dodajte namirnicu, pročitajte deklaraciju ili skenirajte barkod prije pregleda liste.")}</p>
+            </div>
+            <div className="row wrap">
+              <button type="button" className="btn primary" onClick={() => setDraft(blankFood())}><Plus size={16} />{t("New food", "Nova namirnica")}</button>
+              <button type="button" className="btn secondary" onClick={() => setLabelPhoto(true)}>{t("Read label photo", "Pročitaj fotografiju deklaracije")}</button>
+              <button type="button" className="btn secondary" disabled={lookup} onClick={() => setCamera(true)}>{t("Scan barcode", "Skeniraj barkod")}</button>
+            </div>
+          </section>
+          {labelPhoto && <NutritionLabelPhoto
+            lang={lang}
+            onClose={() => setLabelPhoto(false)}
+            onReview={(values) => {
+              const next = blankFood();
+              for (const key of macroKeys) next[key] = values[key] === null ? "" : String(values[key]);
+              setDraft({ ...next, source: "Package label photo OCR — manually reviewed / OCR fotografije deklaracije — ručno provjereno", photoImported: true, labelReviewed: false });
+              setLabelPhoto(false);
+              setError("");
+            }}
+          />}
+          <details className="panel" id="barcode-tools" open={camera || lookup || !!lookupMessage}>
+            <summary>{t("Barcode lookup", "Pretraga barkoda")}</summary>
+          <form className="stack" onSubmit={barcodeLookup}>
+            <h2>
+              <Barcode size={20} />{" "}
+              {t("Packaged food lookup", "Pretraga pakovanih proizvoda")}
+            </h2>
+            <p className="muted">
+              {t(
+                "Only searching sends this barcode to Open Food Facts. Community data can be incomplete; verify the label. Nothing is saved automatically.",
+                "Tek pretraga šalje barkod na Open Food Facts. Podaci zajednice mogu biti nepotpuni; provjerite deklaraciju. Ništa se ne sprema automatski.",
+              )}
+            </p>
+            <div className="row">
+              <label className="field">
+                {t("Barcode", "Barkod")}
+                <input
+                  inputMode="numeric"
+                  pattern="[0-9]{8,14}"
+                  required
+                  value={barcode}
+                  onChange={(event) => setBarcode(event.target.value.trim())}
+                />
+              </label>
+              <button className="btn secondary" disabled={lookup}>
+                {lookup
+                  ? t("Searching…", "Pretraživanje…")
+                  : t("Search Open Food Facts", "Pretraži Open Food Facts")}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={lookup}
+              onClick={() => setCamera(true)}
+            >
+              {t("Scan with camera", "Skeniraj kamerom")}
+            </button>
+            {camera && (
+              <BarcodeScanner
+                lang={lang}
+                onClose={() => setCamera(false)}
+                onDecode={(code) => {
+                  setBarcode(code);
+                  setCamera(false);
+                  void barcodeLookup(undefined, code);
+                }}
+              />
+            )}
+            {lookupMessage && (
+              <p role="status" className="notice">
+                {lookupMessage}
+              </p>
+            )}
+          </form>
+          </details>
           <section className="panel stack">
             <div className="row between">
               <h2>{t("Food library", "Namirnice")}</h2>
-              <button
-                className="btn primary"
-                onClick={() => setDraft(blankFood())}
-              >
-                <Plus size={16} />
-                {t("New food", "Nova namirnica")}
-              </button>
             </div>
             <p className="notice">
               {t(
@@ -932,204 +1139,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               </div>
             ))}
           </section>
-          <button type="button" className="btn secondary" onClick={() => setLabelPhoto(true)}>
-            {t("Read nutrition label photo", "Pročitaj fotografiju deklaracije")}
-          </button>
-          {labelPhoto && <NutritionLabelPhoto
-            lang={lang}
-            onClose={() => setLabelPhoto(false)}
-            onReview={(values) => {
-              const next = blankFood();
-              for (const key of macroKeys) next[key] = values[key] === null ? "" : String(values[key]);
-              setDraft({
-                ...next,
-                source: "Package label photo OCR — manually reviewed / OCR fotografije deklaracije — ručno provjereno",
-                photoImported: true,
-                labelReviewed: false,
-              });
-              setLabelPhoto(false);
-              setError("");
-            }}
-          />}
-          <form className="panel stack" onSubmit={barcodeLookup}>
-            <h2>
-              <Barcode size={20} />{" "}
-              {t("Packaged food lookup", "Pretraga pakovanih proizvoda")}
-            </h2>
-            <p className="muted">
-              {t(
-                "Only searching sends this barcode to Open Food Facts. Community data can be incomplete; verify the label. Nothing is saved automatically.",
-                "Tek pretraga šalje barkod na Open Food Facts. Podaci zajednice mogu biti nepotpuni; provjerite deklaraciju. Ništa se ne sprema automatski.",
-              )}
-            </p>
-            <div className="row">
-              <label className="field">
-                {t("Barcode", "Barkod")}
-                <input
-                  inputMode="numeric"
-                  pattern="[0-9]{8,14}"
-                  required
-                  value={barcode}
-                  onChange={(event) => setBarcode(event.target.value.trim())}
-                />
-              </label>
-              <button className="btn secondary" disabled={lookup}>
-                {lookup
-                  ? t("Searching…", "Pretraživanje…")
-                  : t("Search Open Food Facts", "Pretraži Open Food Facts")}
-              </button>
-            </div>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={lookup}
-              onClick={() => setCamera(true)}
-            >
-              {t("Scan with camera", "Skeniraj kamerom")}
-            </button>
-            {camera && (
-              <BarcodeScanner
-                lang={lang}
-                onClose={() => setCamera(false)}
-                onDecode={(code) => {
-                  setBarcode(code);
-                  setCamera(false);
-                  void barcodeLookup(undefined, code);
-                }}
-              />
-            )}
-            {lookupMessage && (
-              <p role="status" className="notice">
-                {lookupMessage}
-              </p>
-            )}
-          </form>
         </>
-      )}
-      {draft && (
-        <section className="panel stack">
-          <form onSubmit={saveFood} className="stack" onChange={(event) => {
-            if (draft.photoImported && !(event.target instanceof HTMLInputElement && event.target.name === "labelReview"))
-              setDraft(current => current ? { ...current, labelReviewed: false } : null);
-          }}>
-            <div className="panel-head">
-              <h2>
-                {t("Food editor · per 100 g", "Uredi namirnicu · na 100 g")}
-              </h2>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setDraft(null)}
-              >
-                {t("Close", "Zatvori")}
-              </button>
-            </div>
-            <p className="muted">
-              {t(
-                "Use grams, not servings or millilitres. For liquids weigh 100 g or convert using the product’s density. Blank fibre or price means unknown, not zero.",
-                "Koristite grame, ne porcije ili mililitre. Tečnosti izvažite ili koristite gustoću proizvoda za pretvaranje. Prazna vlakna ili cijena znači nepoznato, ne nula.",
-              )}
-            </p>
-            <div className="form-grid">
-              {(["name", "nameBs"] as const).map((key, index) => (
-                <label className="field" key={key}>
-                  {index
-                    ? t("Bosnian name", "Bosanski naziv")
-                    : t("English name", "Engleski naziv")}
-                  <input
-                    required
-                    maxLength={150}
-                    value={draft[key]}
-                    onChange={(event) =>
-                      setDraft({ ...draft, [key]: event.target.value })
-                    }
-                  />
-                </label>
-              ))}
-              {[...macroKeys, "pricePerKg" as const].map((key) => (
-                <label className="field" key={key}>
-                  {key === "pricePerKg"
-                    ? t(
-                        "Illustrative price (BAM/kg)",
-                        "Ilustrativna cijena (BAM/kg)",
-                      )
-                    : `${macroName(key)} ${key === "calories" ? "" : "(g)"} / 100 g`}
-                  <input
-                    type="number"
-                    min="0"
-                    max={
-                      key === "calories" || key === "pricePerKg" ? 1000 : 100
-                    }
-                    step="any"
-                    required={key !== "fibre" && key !== "pricePerKg"}
-                    value={draft[key]}
-                    onChange={(event) =>
-                      setDraft({ ...draft, [key]: event.target.value })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <label className="field">
-              {t(
-                "Allergens (blank = unknown; check package)",
-                "Alergeni (prazno = nepoznato; provjerite pakovanje)",
-              )}
-              <input
-                maxLength={500}
-                value={draft.allergens}
-                onChange={(event) =>
-                  setDraft({ ...draft, allergens: event.target.value })
-                }
-              />
-            </label>
-            <label className="field">
-              {t("Source / label notes", "Izvor / bilješke s deklaracije")}
-              <textarea
-                maxLength={500}
-                value={draft.source}
-                onChange={(event) =>
-                  setDraft({ ...draft, source: event.target.value })
-                }
-              />
-            </label>
-            <label className="row">
-              <input
-                type="checkbox"
-                checked={draft.estimated}
-                onChange={(event) =>
-                  setDraft({ ...draft, estimated: event.target.checked })
-                }
-              />
-              {t(
-                "Nutrition is estimated",
-                "Nutritivne vrijednosti su procjena",
-              )}
-            </label>
-            <p className="muted">
-              {t(
-                "Changing a food never rewrites earlier diary entries or recipe ingredients.",
-                "Izmjena namirnice ne mijenja ranije unose dnevnika ni sastojke recepata.",
-              )}
-            </p>
-            {draft.photoImported && <label className="row">
-              <input
-                type="checkbox"
-                name="labelReview"
-                required
-                checked={draft.labelReviewed ?? false}
-                onChange={event => setDraft({ ...draft, labelReviewed: event.target.checked })}
-              />
-              {t(
-                "I reviewed these final values against the package, confirmed the per-100 g conversion, and manually filled missing required nutrients. Blank fibre means unknown.",
-                "Provjerio/la sam konačne vrijednosti s pakovanjem, potvrdio/la pretvaranje na 100 g i ručno dopunio/la obavezne nutrijente koji nedostaju. Prazna vlakna znači nepoznato.",
-              )}
-            </label>}
-            <button className="btn primary" disabled={busy}>
-              {t("Save food", "Spremi namirnicu")}
-            </button>
-          </form>
-        </section>
       )}
       {tab === "recipes" && (
         <>
