@@ -942,8 +942,8 @@ function SettingsView({
           </div>
           <p>
             {t(
-              "Change your goal, equipment, schedule, language, food preferences and nutrition targets. Completed logs stay unchanged.",
-              "Promijeni cilj, opremu, raspored, jezik, prehranu i nutritivne ciljeve. Završeni unosi ostaju nepromijenjeni.",
+              "Change your goals, equipment, schedule, language, food preferences and nutrition targets. Completed logs stay unchanged.",
+              "Promijeni ciljeve, opremu, raspored, jezik, prehranu i nutritivne ciljeve. Završeni unosi ostaju nepromijenjeni.",
             )}
           </p>
           <button className="btn secondary" onClick={editProfile}>
@@ -1220,8 +1220,8 @@ function SettingsView({
             </summary>
             <p>
               {t(
-                "Calories: Mifflin–St Jeor resting estimate × activity factor, with a modest goal adjustment. Protein: 1.6 g/kg, or 1.8 g/kg when losing fat; fat: 28% of calories; remaining energy allocated to carbohydrate. Fibre: a generic 30 g reference. These are configurable starting estimates, not individualized clinical prescriptions. Training routines and food descriptions are original. Videos are links, not copied courses.",
-                "Kalorije: Mifflin–St Jeor procjena × faktor aktivnosti, s umjerenim prilagođavanjem cilju. Proteini: 1,6 g/kg ili 1,8 g/kg pri gubitku masnog tkiva; masti: 28% kalorija; ostatak energije iz ugljikohidrata. Vlakna: opći cilj od 30 g. Ovo su početne procjene, ne klinički propisi. Rutine i opisi hrane su originalni. Videozapisi su linkovi, ne kopirani kursevi.",
+                "Calories: Mifflin–St Jeor resting estimate × activity factor. Maintenance keeps calories steady; otherwise fat loss uses −300 kcal, or −150 with muscle building. Muscle alone uses +150, strength alone +100. Protein: 1.6 g/kg, or 1.8 during fat loss; fat: 28% of calories; remaining energy goes to carbohydrate. Fibre: a generic 30 g reference. Manual targets override these estimates. These are starting estimates, not clinical prescriptions or guaranteed results.",
+                "Kalorije: Mifflin–St Jeor procjena × faktor aktivnosti. Održavanje zadržava kalorije; inače gubitak masnog tkiva koristi −300 kcal ili −150 uz izgradnju mišića. Samo mišići koriste +150, samo snaga +100. Proteini: 1,6 g/kg ili 1,8 pri gubitku masnog tkiva; masti: 28% kalorija; ostatak energije iz ugljikohidrata. Vlakna: opći cilj od 30 g. Ručni ciljevi zamjenjuju procjene. Ovo su početne procjene, ne klinički propisi niti garancija rezultata.",
               )}
             </p>
             <a

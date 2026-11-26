@@ -150,7 +150,15 @@ export function serializeBackup(
   exportedAt = new Date().toISOString(),
 ): string {
   const text = JSON.stringify(
-    { format: "snaga", version: 1, exportedAt, records },
+    {
+      format: "snaga",
+      version: 1,
+      exportedAt,
+      records: records.map((row) => ({
+        ...row,
+        data: validateData(row.kind, row.id, row.data),
+      })),
+    },
     null,
     2,
   );
@@ -164,7 +172,14 @@ export function mergeBackup(
   return incoming.filter((row) => {
     const previous = existing.find((item) => sameKey(item, row));
     if (!previous) return true;
-    if (!equal(previous.data, row.data))
+    if (
+      !equal(
+        previous.data === null
+          ? null
+          : validateData(previous.kind, previous.id, previous.data),
+        row.data,
+      )
+    )
       throw new Error(
         "An existing record has the same ID with different data. Restore cancelled; your journal is unchanged. / Postojeći zapis ima isti ID i različite podatke. Uvoz je otkazan; dnevnik nije promijenjen.",
       );
@@ -692,7 +707,10 @@ export function createStore(): StoreController {
       } else adoptSession(null);
       void navigator.storage?.persist?.().catch(() => undefined);
     } catch (error) {
-      publish({ ready: true, storageFailed: !storageOpened || snapshot.storageFailed });
+      publish({
+        ready: true,
+        storageFailed: !storageOpened || snapshot.storageFailed,
+      });
       failure(error);
     }
   })();

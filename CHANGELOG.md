@@ -9,3 +9,4 @@
 - Added validated backups, first-run recovery, local storage status and offline app assets.
 - No production deployment or paid training content included.
 - Blocked onboarding and writes after a browser-storage open/read failure; retries require reopening the existing journal.
+- Added multiple simultaneous goals, combined training/nutrition rules and migration of existing single-goal profiles and backups.

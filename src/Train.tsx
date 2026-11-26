@@ -110,7 +110,10 @@ export default function Train({
     };
   }, [detail]);
   useEffect(() => {
-    if (draft) document.getElementById("active-session")?.scrollIntoView({ block: "start" });
+    if (draft)
+      document
+        .getElementById("active-session")
+        ?.scrollIntoView({ block: "start" });
   }, [draft?.id]);
   if (!profile) return null;
   const program = buildProgram(profile, location);
@@ -839,27 +842,38 @@ export default function Train({
                 "Ostavite propisani broj pravilnih ponavljanja u rezervi (RIR); ne forsirajte bolan pokret. Počnite s 3 minute laganog kretanja, pa lakšim pripremnim serijama za svaki pokret; produžite ako je potrebno. Po mogućnosti odmorite mišićnu grupu 48 sati. Za 5 punih dana naredne sedmice zamijenite redoslijed gornjeg/donjeg dijela. Odmorite nakon ciklusa od 6 dana ili ranije po potrebi.",
               )}
             </p>
-            <p className="notice">
-              {profile.goal === "strength"
-                ? t(
-                    "Strength focus: lower reps and longer rests for supported loaded compound movements. Keep 2 good reps in reserve (3 for beginners); use controlled moderate reps for accessories and bodyweight work.",
-                    "Fokus na snagu: manje ponavljanja i duži odmori za dostupne višezglobne vježbe s opterećenjem. Ostavite 2 pravilna ponavljanja u rezervi (3 za početnike); pomoćne vježbe i vlastitu težinu radite kontrolisano s umjerenim brojem ponavljanja.",
-                  )
-                : profile.goal === "fat"
-                  ? t(
-                      "Fat-loss phase: resistance work helps preserve strength and muscle. Keep 3 reps in reserve and recover between sessions. Training cannot choose where fat is lost; avoid chasing calorie-burn estimates.",
-                      "Faza gubitka masnog tkiva: trening otpora pomaže očuvanju snage i mišića. Ostavite 3 ponavljanja u rezervi i oporavite se između treninga. Trening ne bira mjesto gubitka masnog tkiva; ne jurite procjene potrošenih kalorija.",
-                    )
-                  : profile.goal === "maintain"
-                    ? t(
-                        "Maintenance: consistent moderate-rep work, 2 reps in reserve (3 for beginners), and gradual changes only when your completed logs justify them.",
-                        "Održavanje: dosljedan rad s umjerenim brojem ponavljanja, 2 u rezervi (3 za početnike), uz postepene promjene samo kada ih opravdava dnevnik treninga.",
-                      )
-                    : t(
-                        "Muscle-building: controlled sets of 8–12 reps with 2 reps in reserve (3 for beginners). Add repetitions before load and prioritize recovery.",
-                        "Izgradnja mišića: kontrolisane serije od 8–12 ponavljanja s 2 u rezervi (3 za početnike). Povećajte ponavljanja prije težine i dajte prednost oporavku.",
-                      )}
-            </p>
+            {profile.goals.includes("strength") && (
+              <p className="notice">
+                {t(
+                  "Strength: lower reps and longer rests for supported loaded compound movements, with moderate-rep accessories. Keep 3 reps in reserve during fat loss or as a beginner; otherwise 2.",
+                  "Snaga: manje ponavljanja i duži odmori za dostupne višezglobne vježbe s opterećenjem, uz umjerena ponavljanja za pomoćne vježbe. Ostavite 3 ponavljanja u rezervi pri gubitku masnog tkiva ili kao početnik; inače 2.",
+                )}
+              </p>
+            )}
+            {profile.goals.includes("muscle") && (
+              <p className="notice">
+                {t(
+                  "Muscle building: progressively increase reps or load when your logs justify it. Most work uses 8–12 reps; selecting strength also lowers rep ranges on loaded compound movements.",
+                  "Izgradnja mišića: postepeno povećavajte ponavljanja ili težinu kada to opravdava dnevnik. Većina rada koristi 8–12 ponavljanja; izbor snage smanjuje raspon za višezglobne vježbe s opterećenjem.",
+                )}
+              </p>
+            )}
+            {profile.goals.includes("fat") && (
+              <p className="notice">
+                {t(
+                  "Fat loss: resistance training helps preserve strength and muscle. Keep 3 reps in reserve and prioritize recovery. Training cannot choose where fat is lost; results depend on nutrition and consistency.",
+                  "Gubitak masnog tkiva: trening otpora pomaže očuvanju snage i mišića. Ostavite 3 ponavljanja u rezervi i dajte prednost oporavku. Trening ne bira mjesto gubitka masnog tkiva; rezultati zavise od prehrane i dosljednosti.",
+                )}
+              </p>
+            )}
+            {profile.goals.includes("maintain") && (
+              <p className="notice">
+                {t(
+                  "Weight maintenance keeps estimated calories steady, even with other goals selected. Body composition can change without a lower scale weight; no result is guaranteed.",
+                  "Održavanje težine zadržava procijenjene kalorije na nivou održavanja, čak i uz druge ciljeve. Sastav tijela se može promijeniti bez manje težine na vagi; rezultat nije garantovan.",
+                )}
+              </p>
+            )}
             <p className="muted">
               {t(
                 "For unilateral exercises, log reps or seconds per side, not the sum. Dumbbell load is per dumbbell, barbell load includes the bar. Band resistance is not comparable kg: log 0 kg and the band/setup in notes. Choose a load that allows the lower end of the range; build reps before adding load. Timed sets use seconds and 0 reps.",

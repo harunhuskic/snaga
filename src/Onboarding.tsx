@@ -19,7 +19,7 @@ const initial: Profile = {
   height: 0,
   weight: 0,
   sex: "male",
-  goal: "muscle",
+  goals: ["muscle"],
   activity: "moderate",
   experience: "beginner",
   days: 3,
@@ -63,11 +63,19 @@ export default function Onboarding({
     try {
       const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
       const parsed = profileSchema.safeParse(saved?.profile);
-      return parsed.success && Number.isInteger(saved.step) && saved.step >= 0 && saved.step <= 3
-        ? { profile: parsed.data, step: saved.step as number } : null;
-    } catch { return null; }
+      return parsed.success &&
+        Number.isInteger(saved.step) &&
+        saved.step >= 0 &&
+        saved.step <= 3
+        ? { profile: parsed.data, step: saved.step as number }
+        : null;
+    } catch {
+      return null;
+    }
   });
-  const [draft, setDraft] = useState<Profile>(profile ?? resume?.profile ?? { ...initial, lang });
+  const [draft, setDraft] = useState<Profile>(
+    profile ?? resume?.profile ?? { ...initial, lang },
+  );
   const [step, setStep] = useState(resume?.step ?? 0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,8 +85,16 @@ export default function Onboarding({
   }, [resume, setLang]);
   useEffect(() => {
     if (profile || !profileSchema.safeParse(draft).success) return;
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ profile: { ...draft, lang }, step })); }
-    catch { setError("Setup draft could not be saved. Keep this tab open. / Nacrt nije sačuvan. Ne zatvaraj karticu."); }
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({ profile: { ...draft, lang }, step }),
+      );
+    } catch {
+      setError(
+        "Setup draft could not be saved. Keep this tab open. / Nacrt nije sačuvan. Ne zatvaraj karticu.",
+      );
+    }
   }, [draft, step, lang, profile, draftKey]);
   const update = <K extends keyof Profile>(key: K, value: Profile[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -102,6 +118,10 @@ export default function Onboarding({
   async function next(event: React.FormEvent) {
     event.preventDefault();
     setError("");
+    if (step === 0 && draft.goals.length === 0) {
+      setError(t("Choose at least one goal.", "Odaberi barem jedan cilj."));
+      return;
+    }
     if (step < 3) {
       setStep(step + 1);
       return;
@@ -117,7 +137,11 @@ export default function Onboarding({
     setBusy(true);
     try {
       await onSave(parsed.data);
-      try { sessionStorage.removeItem(draftKey); } catch { /* The completed profile is already saved durably. */ }
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        /* The completed profile is already saved durably. */
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -212,20 +236,57 @@ export default function Onboarding({
                 "Sve ovo kasnije možeš promijeniti u postavkama.",
               )}
         </p>
-        {!profile && <label className="btn secondary file-button" style={{ marginBottom: 20 }}>
-          <ShieldCheck size={16} />{t("Restore an existing backup", "Vrati postojeću sigurnosnu kopiju")}
-          <input type="file" accept=".json,application/json" disabled={busy} onChange={async event => {
-            const file = event.target.files?.[0]; event.target.value = "";
-            if (!file || !confirm(t("Restore this private backup into the current journal? Signed-in journals will upload imported records.", "Vratiti privatnu kopiju u trenutni dnevnik? Prijavljeni dnevnici šalju uvezene podatke u oblak."))) return;
-            setBusy(true); setError("");
-            try {
-              if (file.size > 10_000_000) throw new Error(t("Backup exceeds 10 MB.", "Kopija je veća od 10 MB."));
-              await onRestore(await file.text());
-              try { sessionStorage.removeItem(draftKey); } catch { /* Restored records are already saved. */ }
-            } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-            finally { setBusy(false); }
-          }}/>
-        </label>}
+        {!profile && (
+          <label
+            className="btn secondary file-button"
+            style={{ marginBottom: 20 }}
+          >
+            <ShieldCheck size={16} />
+            {t(
+              "Restore an existing backup",
+              "Vrati postojeću sigurnosnu kopiju",
+            )}
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={busy}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (
+                  !file ||
+                  !confirm(
+                    t(
+                      "Restore this private backup into the current journal? Signed-in journals will upload imported records.",
+                      "Vratiti privatnu kopiju u trenutni dnevnik? Prijavljeni dnevnici šalju uvezene podatke u oblak.",
+                    ),
+                  )
+                )
+                  return;
+                setBusy(true);
+                setError("");
+                try {
+                  if (file.size > 10_000_000)
+                    throw new Error(
+                      t("Backup exceeds 10 MB.", "Kopija je veća od 10 MB."),
+                    );
+                  await onRestore(await file.text());
+                  try {
+                    sessionStorage.removeItem(draftKey);
+                  } catch {
+                    /* Restored records are already saved. */
+                  }
+                } catch (cause) {
+                  setError(
+                    cause instanceof Error ? cause.message : String(cause),
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          </label>
+        )}
         <form onSubmit={next} className="stack" key={step}>
           {step === 0 && (
             <>
@@ -242,29 +303,45 @@ export default function Onboarding({
               </label>
               <fieldset className="goal-picker">
                 <legend>
-                  {t("What brings you here?", "Koji je tvoj cilj?")}
+                  {t(
+                    "What brings you here? Choose all that apply.",
+                    "Koji su tvoji ciljevi? Odaberi sve što želiš.",
+                  )}
                 </legend>
                 {goals.map(([value, en, bs]) => (
                   <label
                     key={value}
                     className={
-                      draft.goal === value
+                      draft.goals.includes(value)
                         ? "goal-option selected"
                         : "goal-option"
                     }
                   >
                     <input
-                      type="radio"
-                      name="goal"
+                      type="checkbox"
+                      name="goals"
                       value={value}
-                      checked={draft.goal === value}
-                      onChange={() => update("goal", value)}
+                      checked={draft.goals.includes(value)}
+                      onChange={(event) =>
+                        update(
+                          "goals",
+                          event.target.checked
+                            ? [...draft.goals, value]
+                            : draft.goals.filter((goal) => goal !== value),
+                        )
+                      }
                     />
                     <span>{t(en, bs)}</span>
-                    {draft.goal === value && <Check size={17} />}
+                    {draft.goals.includes(value) && <Check size={17} />}
                   </label>
                 ))}
               </fieldset>
+              <p className="muted small-text">
+                {t(
+                  "Pick one or several. Muscle + fat loss uses a modest calorie deficit; maintain weight keeps calories steady. Strength also adjusts your training.",
+                  "Odaberi jedan ili više ciljeva. Mišići + gubitak masnog tkiva koriste umjeren kalorijski deficit; održavanje težine zadržava kalorije na nivou održavanja. Snaga prilagođava i trening.",
+                )}
+              </p>
               <div className="form-grid three">
                 <label className="field">
                   {t("Age", "Godine")}
@@ -621,6 +698,11 @@ export default function Onboarding({
                   {t("let’s build consistency.", "gradimo naviku.")}
                 </h3>
                 <p>
+                  {goals
+                    .filter(([goal]) => draft.goals.includes(goal))
+                    .map(([, en, bs]) => t(en, bs))
+                    .join(" + ")}
+                  <br />
                   {draft.days} × {draft.minutes}{" "}
                   {t("minutes each week", "minuta sedmično")} ·{" "}
                   {draft.location === "gym"

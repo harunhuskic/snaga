@@ -570,7 +570,7 @@ export function buildProgram(
         );
         if (!exercise) return [];
         const strength =
-          profile.goal === "strength" &&
+          profile.goals.includes("strength") &&
           ["squat", "hinge", "push", "pull"].includes(pattern) &&
           !["bodyweight", "bands"].includes(exercise.equipment) &&
           !["leg-curl", "leg-extension"].includes(exercise.id);
@@ -598,7 +598,7 @@ export function buildProgram(
                 ? 60
                 : 120,
             rir:
-              profile.experience === "beginner" || profile.goal === "fat"
+              profile.experience === "beginner" || profile.goals.includes("fat")
                 ? 3
                 : 2,
           },

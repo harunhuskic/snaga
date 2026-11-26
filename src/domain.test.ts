@@ -9,6 +9,7 @@ import {
   totals,
   weightTrend,
 } from "./domain";
+import { mergeBackup, parseBackup, serializeBackup } from "./store";
 const profile = profileSchema.parse({
   id: "profile",
   name: "Test",
@@ -17,7 +18,7 @@ const profile = profileSchema.parse({
   height: 175,
   weight: 80,
   sex: "male",
-  goal: "muscle",
+  goals: ["muscle"],
   activity: "moderate",
   experience: "beginner",
   days: 3,
@@ -120,5 +121,68 @@ describe("nutrition and historical calculations", () => {
       { id: "3", date: "2026-11-20", weight: 79, waist: null },
     ]);
     expect(trend.map((p) => p.trend)).toEqual([80, 81, 79]);
+  });
+});
+
+describe("combined goals and existing journals", () => {
+  it("supports muscle, fat loss and strength together without stacking contradictory calorie adjustments", () => {
+    const combined = {
+      ...profile,
+      goals: ["muscle", "fat", "strength"] as const,
+    };
+    const target = nutrition({ ...combined, goals: [...combined.goals] })!;
+    expect(target.calories).toBe(2470);
+    expect(target.protein).toBe(144);
+    expect(
+      nutrition({ ...profile, goals: ["strength", "fat", "muscle"] }),
+    ).toEqual(target);
+    expect(
+      nutrition({
+        ...profile,
+        goals: ["muscle", "fat", "strength", "maintain"],
+      })!.calories,
+    ).toBe(2620);
+    expect(
+      nutrition({ ...profile, goals: ["muscle", "fat"], manualCalories: 2200 })!
+        .calories,
+    ).toBe(2200);
+  });
+
+  it("requires a nonempty unique selection and migrates the previous choice without losing profile values", () => {
+    const { goals: _goals, ...details } = profile;
+    const migrated = profileSchema.parse({ ...details, goal: "fat" });
+    expect(migrated).toEqual({ ...details, goals: ["fat"] });
+    expect(profileSchema.safeParse({ ...profile, goals: [] }).success).toBe(
+      false,
+    );
+    expect(
+      profileSchema.safeParse({ ...profile, goals: ["fat", "fat"] }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ ...profile, goals: ["unknown"] }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ ...details, goal: "fat", goals: [] }).success,
+    ).toBe(false);
+  });
+
+  it("normalizes legacy backups and makes restoring the migrated profile idempotent", () => {
+    const { goals: _goals, ...details } = profile;
+    const legacy = { ...details, goal: "muscle" };
+    const row = {
+      kind: "profile" as const,
+      id: "profile",
+      data: legacy as never,
+    };
+    const raw = JSON.stringify({
+      format: "snaga",
+      version: 1,
+      exportedAt: "2026-11-26T12:00:00.000Z",
+      records: [row],
+    });
+    const imported = parseBackup(raw);
+    expect(imported[0].data).toEqual(profile);
+    expect(mergeBackup([{ ...row, revision: 1 }], imported)).toEqual([]);
+    expect(JSON.parse(serializeBackup([row])).records[0].data).toEqual(profile);
   });
 });

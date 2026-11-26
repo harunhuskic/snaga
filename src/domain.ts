@@ -5,41 +5,65 @@ export const tr = (lang: Lang, en: string, bs: string) =>
   lang === "bs" ? bs : en;
 const id = z.string().min(1).max(120);
 const finite = z.number().finite();
-export const profileSchema = z.object({
-  id: z.literal("profile"),
-  name: z.string().min(1).max(80),
-  lang: z.enum(["en", "bs"]),
-  age: finite.min(13).max(100),
-  height: finite.min(100).max(250),
-  weight: finite.min(25).max(350),
-  sex: z.enum(["male", "female", "manual"]),
-  goal: z.enum(["muscle", "fat", "maintain", "strength"]),
-  activity: z.enum(["low", "moderate", "high"]),
-  experience: z.enum(["beginner", "intermediate"]),
-  days: z.number().int().min(2).max(6),
-  minutes: finite.min(15).max(120),
-  location: z.enum(["gym", "home"]),
-  equipment: z.array(
-    z.enum(["machines", "dumbbells", "barbell", "bands", "bodyweight"]),
-  ),
-  homeEquipment: z
-    .array(z.enum(["dumbbells", "barbell", "bands", "bodyweight"]))
-    .optional(),
-  gymEquipment: z
-    .array(z.enum(["machines", "dumbbells", "barbell", "bands", "bodyweight"]))
-    .optional(),
-  restrictions: z.string().max(1000),
-  allergies: z.string().max(1000),
-  dislikes: z.string().max(1000),
-  diet: z.enum(["mixed", "vegetarian", "halal"]),
-  budget: finite.min(0).max(2000),
-  meals: z.number().int().min(1).max(8),
-  cookingMinutes: finite.min(5).max(180),
-  usualFoods: z.string().max(1000),
-  specialNutrition: z.boolean(),
-  manualCalories: finite.min(800).max(6000).nullable(),
-  manualProtein: finite.min(20).max(350).nullable(),
-});
+export const profileSchema = z.preprocess(
+  (value) => {
+    // Migrate existing journals and backups without retaining the single-goal field.
+    if (
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      !("goals" in value) &&
+      "goal" in value
+    ) {
+      return { ...value, goals: [value.goal] };
+    }
+    return value;
+  },
+  z.object({
+    id: z.literal("profile"),
+    name: z.string().min(1).max(80),
+    lang: z.enum(["en", "bs"]),
+    age: finite.min(13).max(100),
+    height: finite.min(100).max(250),
+    weight: finite.min(25).max(350),
+    sex: z.enum(["male", "female", "manual"]),
+    goals: z
+      .array(z.enum(["muscle", "fat", "maintain", "strength"]))
+      .min(1)
+      .max(4)
+      .refine(
+        (goals) => new Set(goals).size === goals.length,
+        "Choose each goal once",
+      ),
+    activity: z.enum(["low", "moderate", "high"]),
+    experience: z.enum(["beginner", "intermediate"]),
+    days: z.number().int().min(2).max(6),
+    minutes: finite.min(15).max(120),
+    location: z.enum(["gym", "home"]),
+    equipment: z.array(
+      z.enum(["machines", "dumbbells", "barbell", "bands", "bodyweight"]),
+    ),
+    homeEquipment: z
+      .array(z.enum(["dumbbells", "barbell", "bands", "bodyweight"]))
+      .optional(),
+    gymEquipment: z
+      .array(
+        z.enum(["machines", "dumbbells", "barbell", "bands", "bodyweight"]),
+      )
+      .optional(),
+    restrictions: z.string().max(1000),
+    allergies: z.string().max(1000),
+    dislikes: z.string().max(1000),
+    diet: z.enum(["mixed", "vegetarian", "halal"]),
+    budget: finite.min(0).max(2000),
+    meals: z.number().int().min(1).max(8),
+    cookingMinutes: finite.min(5).max(180),
+    usualFoods: z.string().max(1000),
+    specialNutrition: z.boolean(),
+    manualCalories: finite.min(800).max(6000).nullable(),
+    manualProtein: finite.min(20).max(350).nullable(),
+  }),
+);
 export type Profile = z.infer<typeof profileSchema>;
 export const foodSchema = z.object({
   id,
@@ -179,15 +203,21 @@ export function nutrition(profile: Profile | null) {
       5 * profile.age +
       (profile.sex === "male" ? 5 : -161);
     const activity = { low: 1.3, moderate: 1.5, high: 1.7 }[profile.activity];
-    const adjustment = { muscle: 150, fat: -300, maintain: 0, strength: 100 }[
-      profile.goal
-    ];
+    const adjustment = profile.goals.includes("maintain")
+      ? 0
+      : profile.goals.includes("fat")
+        ? profile.goals.includes("muscle")
+          ? -150
+          : -300
+        : profile.goals.includes("muscle")
+          ? 150
+          : 100;
     calories = Math.round((bmr * activity + adjustment) / 10) * 10;
     if (calories < 1500) return null;
   }
   const protein =
     profile.manualProtein ??
-    Math.round(profile.weight * (profile.goal === "fat" ? 1.8 : 1.6));
+    Math.round(profile.weight * (profile.goals.includes("fat") ? 1.8 : 1.6));
   const fat = Math.round((calories * 0.28) / 9);
   const carbs = Math.round((calories - protein * 4 - fat * 9) / 4);
   if (carbs < 0) return null;

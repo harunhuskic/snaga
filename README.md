@@ -79,6 +79,8 @@ Built-in foods and prices are **illustrative generic estimates**, not a verified
 
 Adult energy targets use the [Mifflin–St Jeor equation](https://pubmed.ncbi.nlm.nih.gov/2305711/), assumed activity multipliers and modest goal adjustments. Protein starts at 1.6 g/kg (1.8 during fat loss), fat at 28% of energy, with the remainder allocated to carbohydrate. These are configurable generic starting estimates, not individualized clinical advice. No generated targets for under-18s or flagged special situations; manual inputs cannot override those exclusions. No automatic target below the conservative 1,500-kcal guard is generated. This is not a universal safety threshold or a treatment recommendation.
 
+Goals are multi-select in onboarding and profile settings. Strength affects compound rep ranges; fat loss keeps effort conservative. For calories, weight maintenance takes precedence (no adjustment); otherwise fat loss uses −300 kcal, or −150 when combined with muscle building. Without fat loss/maintenance, muscle uses +150 and strength alone +100. Manual targets still take precedence. Existing single-goal profiles/backups migrate to a one-item `goals` array; completed workouts and food entries are unchanged.
+
 Adaptive calorie coaching and automatic interpretation of written medical restrictions are not implemented. No AI photo-based meal estimation, smartwatch integration, social features, camera barcode scanning or app-store distribution. No paid API is necessary, but cloud/email/hosting costs depend on provider plans and usage.
 
 Fonts are self-hosted Fontsource packages (Barlow Condensed and Source Sans 3), with their bundled license files; no Google Fonts network request at runtime. There are no advertising or analytics integrations.
@@ -91,7 +93,7 @@ Live Supabase authentication, two-device synchronization, RLS against a deployed
 
 ### Observed locally on 2026-11-26
 
-- The original 16 Vitest tests passed; three additional storage-failure regression tests passed after the safety fix. TypeScript and the updated production PWA build passed.
+- All 23 Vitest tests passed after multiple-goal support, including legacy profile/backup migration, combined recommendations and storage-failure guards. TypeScript and the updated production PWA build passed.
 - Browser journeys verified workout persistence/completion, a 250 g grah entry, cooked-recipe yield, weigh-ins, Bosnian localization, setup resumption and actual first-run backup recovery.
 - Mobile browser viewport at 390 px had no horizontal document overflow.
 - The production service worker controlled the page and reopened onboarding with the browser network set offline.
@@ -99,3 +101,4 @@ Live Supabase authentication, two-device synchronization, RLS against a deployed
 - No live cloud database or physical phone was used for these checks.
 - Browser-storage open/read failures show a dedicated retry screen instead of onboarding; journal writes remain locked until a reload successfully reads storage.
 - A browser fault-injection check confirmed that unavailable IndexedDB shows no onboarding form; reopening normally preserved the existing weight and journal.
+- Mobile-browser goal checks verified all three muscle/fat-loss/strength selections persist after reload, empty selections are blocked, and existing food/workout/weight history remains unchanged.

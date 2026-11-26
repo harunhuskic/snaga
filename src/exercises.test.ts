@@ -15,7 +15,7 @@ const profile: Profile = {
   height: 175,
   weight: 75,
   sex: "manual",
-  goal: "muscle",
+  goals: ["muscle"],
   activity: "moderate",
   experience: "intermediate",
   days: 2,
@@ -98,21 +98,24 @@ describe("equipment-aware original training programs", () => {
       (e) => e.exercise.pattern === "push",
     )!;
     const strength = buildProgram(
-      { ...profile, goal: "strength" },
+      { ...profile, goals: ["strength"] },
       "home",
     )[0].exercises.find((e) => e.exercise.pattern === "push")!;
     expect([muscle.min, muscle.max]).toEqual([8, 12]);
     expect([strength.min, strength.max]).toEqual([4, 6]);
     expect(strength.rest).toBeGreaterThan(muscle.rest);
     expect(
-      buildProgram({ ...profile, goal: "fat" }, "home")[0].exercises.every(
+      buildProgram({ ...profile, goals: ["fat"] }, "home")[0].exercises.every(
         (e) => e.rir === 3,
       ),
     ).toBe(true);
   });
   it("fits fifteen-minute mini-sessions and rotates all four main movement patterns over two days", () => {
     for (const goal of ["muscle", "strength", "fat", "maintain"] as const) {
-      const days = buildProgram({ ...profile, goal, minutes: 15 }, "home");
+      const days = buildProgram(
+        { ...profile, goals: [goal], minutes: 15 },
+        "home",
+      );
       expect(
         days.every(
           (day) =>
@@ -202,4 +205,18 @@ describe("conservative progression from actual comparable work", () => {
       ).toBe(false);
     }
   });
+});
+
+it("retains strength prescriptions and fat-loss effort when muscle, fat loss and strength are selected together", () => {
+  const program = buildProgram(
+    { ...profile, goals: ["muscle", "fat", "strength"] },
+    "home",
+  );
+  const push = program[0].exercises.find(
+    (entry) => entry.exercise.pattern === "push",
+  )!;
+  expect([push.min, push.max, push.rest, push.rir]).toEqual([4, 6, 150, 3]);
+  expect(
+    program.flatMap((day) => day.exercises).every((entry) => entry.rir === 3),
+  ).toBe(true);
 });
