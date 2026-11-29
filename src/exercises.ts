@@ -23,7 +23,63 @@ export interface Exercise {
   video?: string;
   videoTitle?: string;
   videoCreator?: string;
+  /** Picked automatically by generated programs; library-only exercises are opt-in substitutes. */
+  auto: boolean;
+  /** Jeff Nippard's published ranking for this exact movement, if one exists. */
+  tier?: { rank: string; title: string; url: string };
 }
+// Jeff Nippard's "Best and Worst … Exercises" ranking videos (titles checked via YouTube oEmbed, 2026-11-27).
+const tierLists = {
+  chest: ["fGm-ef-4PVk", "The Best And Worst Chest Exercises (Ranked By Science)"],
+  back: ["jLvqKgW-_G8", "The Best And Worst Back Exercises (Ranked By Science)"],
+  shoulders: ["SgyUoY0IZ7A", "The Best And Worst Shoulder Exercises"],
+  biceps: ["GNO4OtYoCYk", "The Best And Worst Biceps Exercises"],
+  triceps: ["OpRMRhr0Ycc", "The Best & Worst TRICEPS Exercises (Ranked Using Science)"],
+  quads: ["kIXcoivzGf8", "The Best & Worst QUAD Exercises (Ranked Using Science)"],
+  glutes: ["3ryh7PNhz3E", "The Best & Worst Glute Exercises (According To Science)"],
+} as const;
+// [rank, list, timestamp seconds]; only exact movement matches are ranked.
+const tiers: Record<string, [string, keyof typeof tierLists, number?]> = {
+  "chest-press": ["S+", "chest", 274],
+  "cable-fly": ["S", "chest", 649],
+  "db-incline": ["A", "chest", 255],
+  "push-up": ["C", "chest"],
+  "db-floor": ["C", "chest"],
+  pulldown: ["S", "back", 217],
+  "machine-row": ["S", "back", 561],
+  "chest-row": ["S", "back", 532],
+  "pull-up": ["A", "back", 195],
+  "db-one-row": ["A", "back"],
+  "bb-row": ["B", "back"],
+  "machine-shoulder": ["A+", "shoulders", 348],
+  "cable-lateral": ["S", "shoulders", 476],
+  "reverse-pec-deck": ["S", "shoulders", 626],
+  "db-lateral": ["B", "shoulders"],
+  "db-rear": ["B", "shoulders"],
+  "bayesian-curl": ["S+", "biceps", 626],
+  "db-preacher": ["S", "biceps", 264],
+  "db-curl": ["A", "biceps"],
+  "db-hammer": ["A", "biceps"],
+  "bb-curl": ["B", "biceps"],
+  "cable-triceps": ["S+", "triceps", 192],
+  "skull-crusher": ["S", "triceps", 410],
+  "hack-squat": ["S+", "quads", 275],
+  "bb-squat": ["S", "quads", 117],
+  "smith-squat": ["S", "quads", 323],
+  bulgarian: ["S", "quads", 574],
+  "leg-press": ["A", "quads"],
+  "leg-extension": ["A", "quads"],
+  "db-goblet": ["B", "quads"],
+  "reverse-lunge": ["B", "quads"],
+  "db-lunge": ["B", "quads"],
+  "walking-lunge": ["S", "glutes", 564],
+  "hip-abduction": ["S", "glutes", 499],
+  "back-extension": ["S", "glutes", 727],
+  "bb-rdl": ["A", "glutes", 700],
+  "hip-thrust": ["B", "glutes", 121],
+  "glute-bridge": ["B", "glutes"],
+  "bb-deadlift": ["B", "glutes"],
+};
 const catalogue: [
   string,
   string,
@@ -415,8 +471,68 @@ const catalogue: [
     "Ručke podesite na ugodnu visinu; leđa su oslonjena, ne forsirajte donji opseg.",
   ],
 ];
-export const exercises: Exercise[] = catalogue.map(
-  ([id, name, nameBs, equipment, pattern, cue, cueBs, timed]) => ({
+// Top-ranked movements from Jeff Nippard's tier lists; library and substitution only, so existing generated programs never change.
+const libraryCatalogue: typeof catalogue = [
+  ["cable-fly", "Seated cable pec fly", "Sjedeće razvlačenje za prsa na sajli", "machines", "push",
+    "Set handles slightly behind your torso; keep a soft elbow bend and bring your hands together in front of your chest.",
+    "Ručke postavite malo iza trupa; laktovi su blago savijeni, a ruke spojite ispred prsa."],
+  ["db-incline", "Incline dumbbell press", "Potisak bučicama na kosoj klupi", "dumbbells", "push",
+    "Set the bench to about 30–45°; lower the dumbbells beside your chest under control and press up.",
+    "Klupu postavite na oko 30–45°; kontrolisano spustite bučice uz prsa i potisnite gore."],
+  ["chest-row", "Chest-supported dumbbell row", "Veslanje bučicama uz oslonac za prsa", "dumbbells", "pull",
+    "Lie face down on an incline bench; row the dumbbells toward your hips and lower them fully.",
+    "Lezite potrbuške na kosu klupu; veslajte bučice prema kukovima i spustite ih do kraja."],
+  ["pull-up", "Neutral-grip pull-up", "Zgib neutralnim hvatom", "bodyweight", "pull",
+    "Needs a secure bar with parallel handles; start from a full hang and pull your chest toward the handles. Use assistance if needed.",
+    "Potrebna je sigurna šipka s paralelnim ručkama; krenite iz punog visa i povucite prsa prema ručkama. Po potrebi koristite pomoć."],
+  ["cable-lateral", "Cable lateral raise", "Odručenje na sajli", "machines", "shoulders",
+    "Stand side-on to a low pulley; raise the handle out to the side to about shoulder height without shrugging.",
+    "Stanite bočno uz donju sajlu; podignite ručku u stranu do visine ramena bez podizanja ramena."],
+  ["reverse-pec-deck", "Reverse pec deck", "Obrnuti pec deck", "machines", "shoulders",
+    "Chest on the pad with handles at shoulder height; sweep your arms back and out without shrugging.",
+    "Prsa su na jastuku, ručke u visini ramena; vodite ruke unazad i u stranu bez podizanja ramena."],
+  ["bayesian-curl", "Bayesian cable curl", "Bayesian pregib na sajli", "machines", "arms",
+    "Face away from a low pulley with the arm slightly behind you; curl without letting the elbow drift forward.",
+    "Okrenite se leđima donjoj sajli, ruka je malo iza tijela; savijajte bez pomjeranja lakta naprijed."],
+  ["db-preacher", "45° dumbbell preacher curl", "Scott pregib bučicom na 45°", "dumbbells", "arms",
+    "Rest the back of your upper arm on a 45° pad; lower until the elbow is almost straight, then curl.",
+    "Nadlakticu oslonite na jastuk od 45°; spuštajte dok lakat nije skoro ispružen, pa savijte."],
+  ["cable-triceps", "Overhead cable triceps extension", "Ekstenzija tricepsa iznad glave na sajli", "machines", "arms",
+    "Face away from the pulley with elbows beside your head; extend forward and up, then let your hands travel back into a deep stretch.",
+    "Okrenite se leđima sajli, laktovi su uz glavu; ispružite ruke naprijed i gore, pa ih vratite nazad u duboko istezanje."],
+  ["skull-crusher", "EZ-bar skull crusher", "Francuski potisak EZ šipkom", "barbell", "arms",
+    "Lie on a flat bench; bend your elbows to lower the bar behind your forehead, then extend without flaring.",
+    "Lezite na ravnu klupu; savijanjem laktova spustite šipku iza čela, pa ispružite bez širenja laktova."],
+  ["hack-squat", "Hack squat", "Hack čučanj", "machines", "squat",
+    "Back flat on the pad and feet mid-platform; descend as deep as comfortable and drive up through the whole foot. Use the safety stops.",
+    "Leđa su ravno na jastuku, stopala na sredini platforme; spustite se koliko je ugodno i odgurnite se cijelim stopalom. Koristite sigurnosne graničnike."],
+  ["bb-squat", "Barbell back squat", "Čučanj sa šipkom na leđima", "barbell", "squat",
+    "Squat inside a rack with safety pins set; brace, sit down between your hips and stand up with the bar over mid-foot.",
+    "Čučnite u stalku s postavljenim graničnicima; zategnite trup, spustite se između kukova i ustanite sa šipkom iznad sredine stopala."],
+  ["smith-squat", "Smith machine squat", "Čučanj na Smith mašini", "machines", "squat",
+    "Place your feet slightly in front of the bar; sit down under control and use the hooks to rack safely.",
+    "Stopala postavite malo ispred šipke; spuštajte se kontrolisano i koristite kuke za sigurno odlaganje."],
+  ["bulgarian", "Bulgarian split squat", "Bugarski čučanj", "dumbbells", "squat",
+    "Rear foot on a bench, front foot far enough forward to stay balanced; lower the back knee and drive through the front foot.",
+    "Zadnje stopalo je na klupi, prednje dovoljno naprijed za ravnotežu; spustite zadnje koljeno i odgurnite se prednjim stopalom."],
+  ["walking-lunge", "Walking lunge", "Iskorak u hodu", "bodyweight", "squat",
+    "Take a long step, lower the back knee toward the floor and drive through the front foot into the next step.",
+    "Napravite dug korak, spustite zadnje koljeno prema podu i odgurnite se prednjim stopalom u sljedeći korak."],
+  ["hip-abduction", "Machine hip abduction", "Odmicanje kukova na spravi", "machines", "hinge",
+    "Sit tall with the pads outside your knees; press the knees apart and return slowly.",
+    "Sjedite uspravno s jastucima s vanjske strane koljena; razmaknite koljena i polako se vratite."],
+  ["back-extension", "45° back extension", "Ekstenzija leđa na 45°", "machines", "hinge",
+    "Pad just below the hip crease; hinge down with a neutral spine and squeeze your glutes to rise to a straight line, not beyond.",
+    "Jastuk je odmah ispod pregiba kukova; spustite se neutralnih leđa i stiskom gluteusa podignite do ravne linije, ne dalje."],
+  ["hip-thrust", "Barbell hip thrust", "Hip thrust sa šipkom", "barbell", "hinge",
+    "Upper back on a bench and a padded bar over your hips; drive up until your hips are level, chin tucked and ribs down.",
+    "Gornja leđa su na klupi, šipka s jastukom preko kukova; podižite dok kukovi nisu u ravni, brada uvučena, rebra dolje."],
+];
+export const exercises: Exercise[] = [
+  ...catalogue.map((row) => [row, true] as const),
+  ...libraryCatalogue.map((row) => [row, false] as const),
+].map(
+  ([[id, name, nameBs, equipment, pattern, cue, cueBs, timed], auto]) => ({
     id,
     name,
     nameBs,
@@ -447,6 +563,12 @@ export const exercises: Exercise[] = catalogue.map(
     video: videoGuides[id]?.url,
     videoTitle: videoGuides[id]?.title,
     videoCreator: videoGuides[id]?.creator,
+    auto,
+    tier: tiers[id] && {
+      rank: tiers[id][0],
+      title: tierLists[tiers[id][1]][1],
+      url: `https://www.youtube.com/watch?v=${tierLists[tiers[id][1]][0]}${tiers[id][2] ? `&t=${tiers[id][2]}s` : ""}`,
+    },
   }),
 );
 export const exerciseName = (
@@ -494,15 +616,23 @@ export function buildProgram(
   location: Profile["location"],
 ): ProgramDay[] {
   const available = availableExercises(profile, location);
+  const tierOrder = ["S+", "S", "A+", "A", "B", "C"];
+  const tierScore = (exercise: Exercise) => {
+    const index = tierOrder.indexOf(exercise.tier?.rank ?? "");
+    return index < 0 ? tierOrder.length : index;
+  };
   const pick = (pattern: Pattern, offset = 0) => {
+    const ranked = profile.planStyle === "ranked";
     const choices = available
-      .filter((e) => e.pattern === pattern)
-      .sort(
-        (a, b) =>
-          Number(a.equipment === "bodyweight") -
-          Number(b.equipment === "bodyweight"),
+      .filter((e) => (ranked || e.auto) && e.pattern === pattern)
+      .sort((a, b) =>
+        (ranked ? tierScore(a) - tierScore(b) : 0) ||
+        Number(a.equipment === "bodyweight") - Number(b.equipment === "bodyweight"),
       );
-    return choices.length ? choices[offset % choices.length] : undefined;
+    const preferred = ranked && choices.length
+      ? choices.filter((exercise) => tierScore(exercise) === tierScore(choices[0]))
+      : choices;
+    return preferred.length ? preferred[offset % preferred.length] : undefined;
   };
   const short = profile.minutes < 30;
   const count = profile.minutes < 20 ? 2 : 3;

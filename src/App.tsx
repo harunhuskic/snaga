@@ -1,18 +1,17 @@
-import { Component, useEffect, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
-  CalendarDays,
   Check,
+  CalendarDays,
   ChevronRight,
   CircleHelp,
   Cloud,
   CloudOff,
   Dumbbell,
-  Flame,
   Home,
   Languages,
   LogOut,
@@ -20,9 +19,7 @@ import {
   RefreshCw,
   Settings as SettingsIcon,
   ShieldCheck,
-  Sprout,
   TrendingUp,
-  Trophy,
   Upload,
   Utensils,
   X,
@@ -37,10 +34,8 @@ import WeeklyCheckIn, { ProgressSummary } from "./WeeklyCheckIn";
 import Reminders from "./Reminders";
 import ProgressPhotos from "./ProgressPhotos";
 import RankCard from "./RankCard";
-import { trainingRank } from "./ranks";
-import { dueReminders } from "./reminder-utils";
+import { WeeklyChallenges, WeeklyVolume } from "./WeeklyGoals";
 import {
-  foodName,
   localDate,
   measurementSchema,
   number,
@@ -52,6 +47,10 @@ import {
   weightTrend,
 } from "./domain";
 import type { AppData, Lang, Profile, ViewProps } from "./domain";
+import { buildProgram } from "./exercises";
+import { weeklyChallenges } from "./challenges";
+import { TodayMealSuggestion } from "./MealSuggestions";
+import { useTabIndicator } from "./fluid-ui";
 
 type Tab = "today" | "train" | "food" | "progress" | "settings";
 const tabNames = ["today", "train", "food", "progress", "settings"] as const;
@@ -62,31 +61,6 @@ const tabIcons = {
   progress: TrendingUp,
   settings: SettingsIcon,
 };
-function TrainingArt() {
-  return (
-    <svg
-      className="training-art"
-      viewBox="0 0 300 230"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path d="M155 12 173 52 209 22 211 68 259 53 240 94 287 114 241 136 266 181 218 173 207 218 173 186 146 221 132 179 85 200 96 151 44 142 82 110 53 70 107 75 112 26 143 61Z"
-        fill="#fffdf5" stroke="#202024" strokeWidth="4" strokeLinejoin="round" />
-      <g stroke="#202024" strokeWidth="5" strokeLinejoin="round" transform="rotate(-25 160 120)">
-        <rect x="65" y="109" width="192" height="22" rx="3" fill="#fffdf5" />
-        <rect x="82" y="67" width="29" height="106" rx="4" fill="#e34b3e" />
-        <rect x="60" y="85" width="22" height="70" rx="3" fill="#ffd33d" />
-        <rect x="207" y="67" width="29" height="106" rx="4" fill="#e34b3e" />
-        <rect x="236" y="85" width="22" height="70" rx="3" fill="#ffd33d" />
-        <path d="M142 110v20m13-20v20m13-20v20m13-20v20" strokeWidth="3" />
-        <path d="M91 80v36m125-36v36" stroke="#fffdf5" strokeWidth="4" strokeLinecap="round" />
-      </g>
-      <g stroke="#202024" strokeWidth="4" strokeLinecap="round">
-        <path d="m36 49 24 17m-33 6 22 6m208-42-17 22m37-7-20 13M39 190l23-18m199 36-14-20" />
-      </g>
-    </svg>
-  );
-}
 function Today({
   state,
   lang,
@@ -100,358 +74,72 @@ function Today({
   const p = state.profile!;
   const date = today();
   const targets = nutrition(p);
-  const logs = state.foodLogs.filter((f) => f.date === date);
-  const sum = totals(logs);
+  const sum = totals(state.foodLogs.filter(log => log.date === date));
   const monday = new Date();
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday);
-    d.setDate(d.getDate() + i);
-    return {
-      date: localDate(d),
-      label:
-        lang === "bs"
-          ? ["ned", "pon", "uto", "sri", "čet", "pet", "sub"][d.getDay()]
-          : new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(d),
-    };
-  });
-  const completed = state.workouts.filter(
-    (w) => w.finishedAt && week.some((d) => d.date === w.date),
-  );
-  const latestWeight = [...state.measurements].sort((a, b) =>
-    b.date.localeCompare(a.date),
-  )[0];
-  const active = state.workouts.find((w) => !w.finishedAt);
-  const reminder = state.preferences
-    ? dueReminders(
-        state.preferences,
-        state.schedules,
-        state.measurements.map((entry) => entry.date),
-        new Date(),
-      )
-    : null;
-  const now = new Date();
-  const dateLabel =
-    lang === "bs"
-      ? `${["nedjelja", "ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota"][now.getDay()]}, ${now.getDate()}. ${["januar", "februar", "mart", "april", "maj", "juni", "juli", "august", "septembar", "oktobar", "novembar", "decembar"][now.getMonth()]}`
-      : new Intl.DateTimeFormat("en-GB", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-        }).format(now);
+  const training = weeklyChallenges(state, localDate(monday))[0];
+  const latestWeight = [...state.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const active = state.workouts.filter(w => !w.finishedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  const program = buildProgram(p, p.location);
+  const scheduled = state.schedules.find(entry => entry.date === date && !entry.sessionId);
+  const next = program[scheduled?.dayIndex ?? (state.workouts.filter(w => w.finishedAt).length % (program.length || 1))];
+  const restDay = !active && (state.workouts.some(w => w.finishedAt && w.date === date) || (state.schedules.length > 0 && !scheduled));
   return (
-    <>
+    <div className="today-overview">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">{dateLabel}</span>
-          <h1>
-            {t("A good day to get stronger", "Dobar dan za više snage")}
-            <span className="accent">.</span>
-          </h1>
-          <p className="muted">
-            {t(
-              `Welcome back, ${p.name}. A little progress goes a long way.`,
-              `Dobro došao/la, ${p.name}. Mali koraci vode daleko.`,
-            )}
-          </p>
+        <div><span className="eyebrow">{new Intl.DateTimeFormat(lang === "bs" ? "bs-BA" : "en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}</span>
+          <h1>{t("Today", "Danas")}<span className="accent">.</span></h1>
         </div>
-        <button
-          className="btn secondary date-button"
-          onClick={() => setTab("progress")}
-        >
-          <CalendarDays size={17} />
-          {t("Your journal", "Tvoj dnevnik")}
-        </button>
+        <span className="muted">{p.name}</span>
       </div>
-      <RankCard workouts={state.workouts} lang={lang} />
-      {reminder && reminder.due.length > 0 && (
-        <div className="notice row wrap" role="status">
-          <CalendarDays size={18} />
-          <span>
-            {reminder.due.includes("training")
-              ? t(
-                  "A planned workout is waiting today.",
-                  "Danas te čeka planirani trening.",
-                )
-              : t("Today is your weigh-in day.", "Danas je dan za mjerenje.")}
-          </span>
-          <button
-            className="text-button"
-            onClick={() =>
-              setTab(reminder.due.includes("training") ? "train" : "progress")
-            }
-          >
-            {t("Open journal", "Otvori dnevnik")} ↗
+      <section className="workout-hero today-workout">
+        <div className="hero-content">
+          <span className="eyebrow">{t("Today's workout", "Današnji trening")}</span>
+          <h2>{active ? active.title : restDay ? t("Rest day", "Dan odmora") : next ? (lang === "bs" ? next.nameBs : next.name) : t("Set up your plan", "Postavite svoj plan")}</h2>
+          <p>{active
+            ? t(`${active.exercises.length} exercises · continue where you left off`, `${active.exercises.length} vježbi · nastavite gdje ste stali`)
+            : restDay ? t("Take time to recover. Your plan is here when you need it.", "Odvojite vrijeme za oporavak. Plan vas čeka kada vam zatreba.")
+            : next ? `${next.exercises.length} ${t("exercises", "vježbi")} · ~${next.estimatedMinutes} min`
+            : t("Choose your equipment and training days.", "Odaberite opremu i dane treninga.")}</p>
+          <button className={`btn ${restDay ? "secondary" : "primary"}`} onClick={() => setTab(next || active ? "train" : "settings")}>
+            {active ? t("Resume workout", "Nastavite trening") : restDay ? t("View plan", "Pogledajte plan") : next ? t("Start", "Počnite") : t("Set up your plan", "Postavite svoj plan")} <ArrowRight size={18} />
           </button>
         </div>
-      )}
-      <div className="dashboard-grid">
-        <section className="workout-hero">
-          <div className="hero-content">
-            <span className="eyebrow">
-              <span className="live-dot" />
-              {active
-                ? t("READY WHEN YOU ARE", "SPREMNO KAD I TI")
-                : t("YOUR NEXT SESSION", "TVOJ SLJEDEĆI TRENING")}
-            </span>
-            <h2>
-              {active
-                ? active.title
-                : t("Show up.\nBuild strength.", "Pojavi se.\nIzgradi snagu.")}
-            </h2>
-            <p>
-              {p.location === "gym"
-                ? t("At the gym", "U teretani")
-                : t("At home", "Kod kuće")}
-              <span> / </span>
-              {p.minutes} {t("min", "min")}
-              <span> / </span>
-              {p.days}× {t("a week", "sedmično")}
-            </p>
-            <button className="btn hero-button" onClick={() => setTab("train")}>
-              {active
-                ? t("Resume workout", "Nastavi trening")
-                : t("Explore your plan", "Pogledaj svoj plan")}
-              <ArrowRight size={18} />
-            </button>
-            <small>
-              {t(
-                "An original plan. Built around your equipment.",
-                "Originalan plan. Prilagođen tvojoj opremi.",
-              )}
-            </small>
-          </div>
-          <TrainingArt />
+        <Dumbbell className="today-workout-icon" size={68} aria-hidden="true" />
+      </section>
+      <div className="today-summaries">
+        <section className="panel today-tile">
+          <button className="text-button" onClick={() => setTab("food")}>{t("Nutrition", "Prehrana")} ↗</button>
+          <strong>{number(sum.calories, lang)} <small>{targets ? `/ ${number(targets.calories, lang)} kcal` : "kcal"}</small></strong>
+          <progress aria-label={t("Calories logged", "Unesene kalorije")} value={sum.calories} max={targets?.calories ?? Math.max(1, sum.calories)} />
+          <span>{number(sum.protein, lang)}{targets ? ` / ${targets.protein}` : ""} g {t("protein", "proteina")}</span>
+          <progress aria-label={t("Protein logged", "Uneseni proteini")} value={sum.protein} max={targets?.protein ?? Math.max(1, sum.protein)} />
         </section>
-        <section className="panel week-panel">
-          <div className="panel-head">
-            <span className="eyebrow">
-              {t("BUILDING THE HABIT", "GRADIMO NAVIKU")}
-            </span>
-            <Activity size={19} />
-          </div>
-          <div className="week-score">
-            <strong>
-              {completed.length}
-              <span> / {p.days}</span>
-            </strong>
-            <p className="muted">
-              {t("sessions this week", "treninga ove sedmice")}
-            </p>
-          </div>
-          <div className="week-days">
-            {week.map((d) => {
-              const done = completed.some((w) => w.date === d.date);
-              return (
-                <div key={d.date} className={d.date === date ? "is-today" : ""}>
-                  <span>{d.label.slice(0, 3)}</span>
-                  <span className={"day-circle " + (done ? "done" : "")}>
-                    {done ? (
-                      <Check size={15} />
-                    ) : d.date === date ? (
-                      <span className="tiny-dot" />
-                    ) : (
-                      "·"
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <p className="week-caption">
-            {completed.length
-              ? t(
-                  "Consistency is taking shape. Keep going.",
-                  "Navika se gradi. Samo nastavi.",
-                )
-              : t(
-                  "Your first session is a fresh start.",
-                  "Prvi trening je novi početak.",
-                )}
-          </p>
+        <section className="panel today-tile">
+          <button className="text-button" onClick={() => setTab("train")}>{t("This week", "Ova sedmica")} ↗</button>
+          <strong>{Math.min(training.progress, training.target)} / {training.target}</strong>
+          <span>{t("training days", "dana treninga")}</span>
+          <progress aria-label={t("Planned training days completed", "Završeni planirani dani treninga")} value={training.progress} max={training.target || 1} />
         </section>
-        <section className="panel nutrition-panel">
-          <div className="panel-head">
-            <div>
-              <span className="eyebrow">
-                {t("FUEL YOUR DAY", "ENERGIJA ZA TVOJ DAN")}
-              </span>
-              <h2>{t("Today’s nutrition", "Današnja prehrana")}</h2>
-            </div>
-            <button className="text-button" onClick={() => setTab("food")}>
-              {t("Food diary", "Dnevnik hrane")}
-              <ArrowUpRight size={16} />
-            </button>
-          </div>
-          <div className="nutrition-body">
-            <div
-              className="calorie-ring"
-              style={
-                {
-                  "--progress": `${targets ? Math.min(100, (sum.calories / targets.calories) * 100) : 0}%`,
-                } as React.CSSProperties
-              }
-            >
-              <div>
-                <Flame size={19} />
-                <strong>{number(sum.calories, lang)}</strong>
-                <span>
-                  {targets
-                    ? `/ ${number(targets.calories, lang)} kcal`
-                    : t("kcal logged", "kcal uneseno")}
-                </span>
-              </div>
-            </div>
-            <div className="macro-list">
-              {(
-                [
-                  ["protein", t("Protein", "Proteini"), "violet"],
-                  ["carbs", t("Carbs", "Ugljikohidrati"), "amber"],
-                  ["fat", t("Fat", "Masti"), "sage"],
-                ] as const
-              ).map(([key, label, color]) => (
-                <div key={key} className="macro">
-                  <div className="row between">
-                    <span>
-                      <i className={"macro-dot " + color} />
-                      {label}
-                    </span>
-                    <span>
-                      <b>{number(sum[key], lang)}</b>
-                      <span className="muted">
-                        {targets ? ` / ${targets[key]}` : ""} g
-                      </span>
-                    </span>
-                  </div>
-                  <div className="progress-track">
-                    <div
-                      className={"progress-fill " + color}
-                      style={{
-                        width: targets
-                          ? `${Math.min(100, (sum[key] / targets[key]) * 100)}%`
-                          : "0%",
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          {!targets && (
-            <p className="muted small-text">
-              {t(
-                "No automatic targets for this profile. You can still keep a food diary.",
-                "Nema automatskih ciljeva za ovaj profil. Dnevnik hrane je i dalje dostupan.",
-              )}
-            </p>
-          )}
-          <button
-            className="btn secondary full-width"
-            onClick={() => setTab("food")}
-          >
-            <Plus size={17} />
-            {t("Log a meal", "Dodaj obrok")}
-          </button>
-        </section>
-        <section className="panel weight-panel">
-          <div className="panel-head">
-            <span className="eyebrow">
-              {t("YOUR STARTING POINT", "TVOJA POČETNA TAČKA")}
-            </span>
-            <TrendingUp size={19} />
-          </div>
-          <h2>{t("Little by little", "Korak po korak")}</h2>
-          <div className="weight-number">
-            {number(latestWeight?.weight ?? p.weight, lang, 1)}
-            <span>kg</span>
-          </div>
-          <p className="muted">
-            {latestWeight
-              ? t("Latest weigh-in", "Posljednje mjerenje")
-              : t(
-                  "From your profile · no weigh-ins yet",
-                  "Iz profila · još nema mjerenja",
-                )}
-          </p>
-          <button
-            className="btn secondary full-width"
-            onClick={() => setTab("progress")}
-          >
-            <Plus size={17} />
-            {t("Add a weigh-in", "Dodaj mjerenje")}
-          </button>
+        <section className="panel today-tile">
+          <span>{t("Latest weight", "Posljednja težina")}</span>
+          <strong>{number(latestWeight?.weight ?? p.weight, lang, 1)} <small>kg</small></strong>
+          <small className="muted">{latestWeight?.date ?? t("From your profile", "Iz vašeg profila")}</small>
+          <button className="text-button" onClick={() => setTab("progress")}>+ {t("Add weigh-in", "Dodajte mjerenje")}</button>
         </section>
       </div>
-      <div className="section-heading">
-        <h2>{t("Make it part of your day", "Neka postane dio tvog dana")}</h2>
-        <span className="eyebrow">
-          {t("SIMPLE THINGS, DONE OFTEN", "JEDNOSTAVNO, ALI REDOVNO")}
-        </span>
-      </div>
-      <div className="bottom-grid">
-        <section className="food-story">
-          <div className="food-story-icon">
-            <Sprout size={36} />
-          </div>
-          <div>
-            <span className="eyebrow">
-              {t("FAMILIAR FOOD. REAL LIFE.", "POZNATA HRANA. STVARNI ŽIVOT.")}
-            </span>
-            <h3>{t("There’s room for grah.", "Ima mjesta i za grah.")}</h3>
-            <p>
-              {t(
-                "Good nutrition doesn’t need a new shopping budget. Start with the food you already know.",
-                "Dobra prehrana ne traži novi budžet. Počni s hranom koju već poznaješ.",
-              )}
-            </p>
-          </div>
-          <button
-            className="icon-btn"
-            aria-label={t("Explore food", "Istraži hranu")}
-            onClick={() => setTab("food")}
-          >
-            <ArrowUpRight />
-          </button>
-        </section>
-        <section className="panel recent-panel">
-          <div className="panel-head">
-            <h3>{t("Your latest meals", "Tvoji posljednji obroci")}</h3>
-            <Utensils size={17} />
-          </div>
-          {logs.length ? (
-            <div className="stack compact">
-              {logs
-                .slice(-3)
-                .reverse()
-                .map((log) => (
-                  <div className="row between" key={log.id}>
-                    <span>
-                      {foodName(log.food, lang)}{" "}
-                      <small className="muted">{log.grams} g</small>
-                    </span>
-                    <b>
-                      {number((log.food.calories * log.grams) / 100, lang)}{" "}
-                      <small>kcal</small>
-                    </b>
-                  </div>
-                ))}
-            </div>
-          ) : (
-            <p className="muted">
-              {t(
-                "Nothing logged yet. Breakfast is a good place to start.",
-                "Još nema unosa. Doručak je dobar početak.",
-              )}
-            </p>
-          )}
-        </section>
-      </div>
-    </>
+      <TodayMealSuggestion state={state} lang={lang} />
+      <a className="today-rank-link" href="#progress" onClick={() => setTab("progress")}><RankCard workouts={state.workouts} lang={lang} compact /></a>
+      <WeeklyChallenges state={state} lang={lang} compact />
+    </div>
   );
 }
 
 function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps & { photoOwner: string }) {
   const t = (en: string, bs: string) => tr(lang, en, bs);
+  const [section, setSection] = useState<"body" | "strength" | "week">("body");
+  const progressTabs = useRef<HTMLElement>(null);
+  useTabIndicator(progressTabs, section);
   const [date, setDate] = useState(today());
   const [weight, setWeight] = useState("");
   const [waist, setWaist] = useState("");
@@ -556,15 +244,12 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </p>
         </div>
       </div>
-      <nav className="section-links" aria-label={t("Progress sections", "Odjeljci napretka")}>
-        {[
-          ["training-rank", t("Rank & XP", "Rang i XP")],
-          ["weight-journal", t("Weight & waist", "Težina i struk")],
-          ["weekly-review", t("Weekly review", "Sedmični pregled")],
-          ["progress-photos", t("Private photos", "Privatne fotografije")],
-        ].map(([id, label]) => <a key={id} href={`#${id}`} onClick={event => { event.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: "start" }); }}>{label}<ArrowRight size={14} aria-hidden="true" /></a>)}
+      <nav ref={progressTabs} className="tabs fluid-tabs" aria-label={t("Progress sections", "Odjeljci napretka")}>
+        {(["body", "strength", "week"] as const).map(key => <button key={key} className={`chip ${section === key ? "active" : ""}`} aria-pressed={section === key} onClick={() => setSection(key)}>
+          {key === "body" ? t("Body", "Tijelo") : key === "strength" ? t("Strength", "Snaga") : t("Week", "Sedmica")}
+        </button>)}
       </nav>
-      <RankCard workouts={state.workouts} lang={lang} />
+      <div className="progress-section" hidden={section !== "strength"}>
       <div className="stats-grid">
         <div className="panel stat">
           <span className="stat-label">
@@ -590,6 +275,9 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </strong>
         </div>
       </div>
+      <WeeklyVolume state={state} lang={lang} />
+      </div>
+      <div className="progress-section" hidden={section !== "body"}>
       <div className="progress-grid" id="weight-journal">
         <section className="panel">
           <div className="panel-head">
@@ -831,6 +519,9 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </div>
         )}
       </section>
+      <ProgressPhotos key={photoOwner} owner={photoOwner} lang={lang} />
+      </div>
+      <div className="progress-section" hidden={section !== "strength"}>
       <ProgressSummary state={state} lang={lang} />
       <section className="panel">
         <h2>{t("Strength milestones", "Koraci u snazi")}</h2>
@@ -864,10 +555,14 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </p>
         )}
       </section>
+      </div>
+      <div className="progress-section" hidden={section !== "week"}>
+      <RankCard workouts={state.workouts} lang={lang} />
+      <WeeklyChallenges state={state} lang={lang} />
       <section id="weekly-review" aria-label={t("Weekly review", "Sedmični pregled")}>
         <WeeklyCheckIn state={state} lang={lang} save={save} remove={remove} notify={notify} />
       </section>
-      <ProgressPhotos key={photoOwner} owner={photoOwner} lang={lang} />
+      </div>
     </>
   );
 }
@@ -1535,14 +1230,13 @@ function FitnessApp() {
     conflict: t("Sync needs attention", "Provjeri sinhronizaciju"),
     error: t("Sync error · check Settings", "Greška · provjeri postavke"),
   };
-  const rank = trainingRank(store.state.workouts);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main")?.focus(); }}>{t("Skip to content", "Prijeđi na sadržaj")}</a>
       <aside className="sidebar">
         <a href="#today" className="brand" onClick={() => setTab("today")}>
-          <span className="brand-symbol">
-            s<span>•</span>
+          <span className="brand-symbol" aria-hidden="true">
+            <img src="/icon.svg" alt="" width="40" height="40" />
           </span>
           snaga<span className="brand-dot">.</span>
         </a>
@@ -1568,9 +1262,6 @@ function FitnessApp() {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <a className="rank-shortcut" href="#progress" onClick={() => setTab("progress")}>
-            <RankCard workouts={store.state.workouts} lang={lang} compact />
-          </a>
           <button className="profile-button" onClick={() => setTab("settings")}>
             <span className="avatar">
               {store.state.profile.name.slice(0, 1).toUpperCase()}
@@ -1586,7 +1277,7 @@ function FitnessApp() {
       <div className="main-shell">
         <header className="topbar">
           <div className="row">
-            <a className="mobile-brand brand" href="#today" onClick={() => setTab("today")}>snaga<span className="brand-dot">.</span></a>
+            <a className="mobile-brand brand" href="#today" onClick={() => setTab("today")}><span className="brand-symbol" aria-hidden="true"><img src="/icon.svg" alt="" width="32" height="32" /></span>snaga<span className="brand-dot">.</span></a>
             <span className="breadcrumb">
               {t("Your journal", "Tvoj dnevnik")}
               <ChevronRight size={13} />
@@ -1611,9 +1302,6 @@ function FitnessApp() {
                 <CloudOff size={15} />
               )}
               <span>{statuses[store.status] ?? store.status}</span>
-            </button>
-            <button className="mobile-rank" onClick={() => setTab("progress")} aria-label={`${t("Your rank", "Tvoj rang")}: ${rank.rank[lang]} · ${rank.xp} XP`}>
-              <Trophy size={16} aria-hidden="true" />{rank.level}
             </button>
             <div className="language-switch">
               <Languages size={15} />

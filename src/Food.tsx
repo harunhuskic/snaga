@@ -1,3 +1,5 @@
+import { needsProteinHint } from "./food-hints";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Plus,
@@ -31,6 +33,9 @@ import MealPlanner from "./MealPlanner";
 import BarcodeScanner from "./BarcodeScanner";
 import NutritionLabelPhoto from "./NutritionLabelPhoto";
 import { reviewEntries, isDayComplete } from "./weekly-review";
+import { useTabIndicator } from "./fluid-ui";
+import { MealSuggestionCard, RecipeIdeas } from "./MealSuggestions";
+import { nextMeal, suggestMeals, type MealSuggestion } from "./meal-suggest";
 
 const meals = ["breakfast", "lunch", "dinner", "snack"] as const;
 const macroKeys = ["calories", "protein", "carbs", "fat", "fibre"] as const;
@@ -96,6 +101,8 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const [tab, setTab] = useState<"diary" | "foods" | "recipes" | "ideas">(
     "diary",
   );
+  const tabsBar = useRef<HTMLDivElement>(null);
+  useTabIndicator(tabsBar, tab);
   const [date, setDate] = useState(today);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
@@ -139,6 +146,11 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const dayLogs = state.foodLogs.filter((log) => log.date === date);
   const total = totals(dayLogs);
   const target = nutrition(state.profile);
+  const suggestedMeal = nextMeal(state.foodLogs, date);
+  const mealIdeas = suggestMeals({
+    profile: state.profile, logs: state.foodLogs, date,
+    meal: suggestedMeal, overrides: state.foods,
+  });
   const recent = [
     ...new Map(
       [...state.foodLogs]
@@ -445,6 +457,17 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         : save("favorite", { id: `favorite:${food.id}`, food, grams: amount }),
     );
   }
+  async function logSuggestion(suggestion: MealSuggestion, slot = suggestedMeal) {
+    const parsed = foodLogSchema.safeParse({
+      id: uid(), date, meal: slot,
+      food: recipeFood(suggestion.recipe.recipe), grams: suggestion.grams,
+    });
+    if (!parsed.success) {
+      validation(t("This portion could not be logged. Check the recipe values.", "Ovu porciju nije moguće zabilježiti. Provjerite vrijednosti recepta."));
+      return;
+    }
+    await action(() => save("foodLog", parsed.data), t("Food logged", "Hrana zabilježena"));
+  }
 
   return (
     <div className="stack food-view">
@@ -464,7 +487,8 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         <Utensils size={32} aria-hidden="true" />
       </div>
       <div
-        className="tabs"
+        ref={tabsBar}
+        className="tabs fluid-tabs"
         aria-label={t("Nutrition sections", "Odjeljci prehrane")}
       >
         {(["diary", "foods", "recipes", "ideas"] as const).map(
@@ -627,6 +651,15 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
       )}
       {tab === "diary" && (
         <>
+          <section className="panel stack meal-suggestions" aria-label={t("Meal suggestions", "Prijedlozi obroka")}>
+            <div>
+              <p className="eyebrow">{t("A little inspiration", "Malo inspiracije")} · {date}</p>
+              <h2>{t("Suggested for", "Prijedlozi za")} {mealName(suggestedMeal).toLocaleLowerCase()}</h2>
+            </div>
+            {mealIdeas.status === "on-target" ? <p className="notice">{t("You're on target for today. Recipe ideas are here whenever you need them.", "Danas ste dostigli svoj cilj. Ideje za recepte su tu kad vam zatrebaju.")}</p>
+              : mealIdeas.suggestions.length ? <div className="meal-idea-grid">{mealIdeas.suggestions.map((suggestion) => <MealSuggestionCard key={suggestion.recipe.recipe.id} suggestion={suggestion} lang={lang} busy={busy} onLog={(item) => void logSuggestion(item)} />)}</div>
+                : <p className="muted">{t("No matching ideas right now. Check your food preferences in your profile.", "Trenutno nema odgovarajućih ideja. Provjerite prehrambene želje u svom profilu.")}</p>}
+          </section>
           <section className="panel stack">
             <div className="row between">
               <label className="field">
@@ -898,26 +931,31 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               </div>
             )}
           </form>
-          {meals.map((value) => (
-            <section className="panel stack" key={value}>
-              <div className="row between">
-                <h2>{mealName(value)}</h2>
-                <span className="muted">
-                  {n(
-                    totals(dayLogs.filter((log) => log.meal === value))
-                      .calories,
-                  )}{" "}
-                  kcal
-                </span>
-              </div>
-              {dayLogs.filter((log) => log.meal === value).length === 0 ? (
-                <p className="empty">
-                  {t("Nothing logged yet.", "Još nema unosa.")}
-                </p>
-              ) : (
-                dayLogs
-                  .filter((log) => log.meal === value)
-                  .map((log) => (
+          {meals.map((value) => {
+            const mealLogs = dayLogs.filter((log) => log.meal === value);
+            const protein = totals(mealLogs).protein;
+            return (
+              <section className="panel stack" key={value}>
+                <div className="row between">
+                  <h2>{mealName(value)}</h2>
+                  <span className="muted">
+                    {n(totals(mealLogs).calories)} kcal · {n(protein, 1)} g {t("protein", "proteina")}
+                  </span>
+                </div>
+                {needsProteinHint(value, mealLogs.length, protein) && (
+                  <p className="notice food-protein-hint">
+                    {t(
+                      "Under 25 g protein — consider adding eggs, yogurt or beans?",
+                      "Ispod 25 g proteina — razmislite o jajima, jogurtu ili grahu?",
+                    )}
+                  </p>
+                )}
+                {mealLogs.length === 0 ? (
+                  <p className="empty">
+                    {t("Nothing logged yet.", "Još nema unosa.")}
+                  </p>
+                ) : (
+                  mealLogs.map((log) => (
                     <div className="list-item row between" key={log.id}>
                       <div>
                         <strong>{foodName(log.food, lang)}</strong>
@@ -959,9 +997,10 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                       </div>
                     </div>
                   ))
-              )}
-            </section>
-          ))}
+                )}
+              </section>
+            );
+          })}
         </>
       )}
       {tab === "foods" && (
@@ -1403,13 +1442,19 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         </>
       )}
       {tab === "ideas" && (
-        <MealPlanner
-          state={state}
-          lang={lang}
-          save={save}
-          remove={remove}
-          notify={notify}
-        />
+        <>
+          <RecipeIdeas state={state} lang={lang} busy={busy} onLog={(item) => {
+            setTab("diary");
+            void logSuggestion(item, item.recipe.meal === "breakfast" ? "breakfast" : item.recipe.meal === "snack" ? "snack" : suggestedMeal === "breakfast" || suggestedMeal === "snack" ? "lunch" : suggestedMeal);
+          }} />
+          <MealPlanner
+            state={state}
+            lang={lang}
+            save={save}
+            remove={remove}
+            notify={notify}
+          />
+        </>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import { needsProteinHint } from "./food-hints";
+
 import { describe, expect, it } from "vitest";
 import { mealPlanSchema, profileSchema, recipeFood } from "./domain";
 import {
@@ -255,13 +257,15 @@ describe("weekly meal planning", () => {
     );
     const day = week.filter((p) => p.date === "2026-11-26");
     const hot = day.filter((p) => p.meal === "lunch" || p.meal === "dinner");
-    expect(hot.every((p) => p.recipe.id === "weekly:grah")).toBe(true);
+    expect(hot.every((p) => curatedRecipes().some((entry) => entry.meal === "main" && entry.recipe.id === p.recipe.id))).toBe(true);
+    expect(new Set(hot.map((p) => p.recipe.id)).size).toBe(1);
     expect(hot[0].batchId).toBe(hot[1].batchId);
     const batch = week.filter((p) => p.batchId === hot[0].batchId);
     expect(batch).toHaveLength(4);
     expect(batchRemaining(hot[0], batch)).toBe(0);
+    const firstDayRecipes = curatedRecipes().filter((entry) => new Set(day.map((p) => p.recipe.id)).has(entry.recipe.id));
     expect(cookingTime(day, "2026-11-26", curatedRecipes())).toEqual({
-      minutes: 35,
+      minutes: firstDayRecipes.reduce((sum, entry) => sum + entry.minutes, 0),
       unknown: false,
     });
     expect(
@@ -271,19 +275,10 @@ describe("weekly meal planning", () => {
         curatedRecipes(),
       ),
     ).toEqual({ minutes: 0, unknown: false });
-    expect(week.some((p) => p.recipe.id === "weekly:chicken")).toBe(true);
-    expect(
-      week
-        .filter((p) => p.meal === "breakfast")
-        .every((p) =>
-          [
-            "weekly:oats",
-            "weekly:eggs",
-            "weekly:polenta",
-            "weekly:yogurt",
-          ].includes(p.recipe.id),
-        ),
-    ).toBe(true);
+    expect(new Set(week.filter((p) => p.meal === "lunch").map((p) => p.recipe.id)).size).toBe(4);
+    expect(week.filter((p) => p.meal === "breakfast").every((p) =>
+      curatedRecipes().some((entry) => entry.meal === "breakfast" && entry.recipe.id === p.recipe.id),
+    )).toBe(true);
     expect(
       cookingTime(
         [{ ...plan, recipe: { ...recipe, id: "custom" } }],
@@ -298,11 +293,19 @@ describe("weekly meal planning", () => {
         "2026-11-26",
         {
           ...profile,
-          dislikes: "beans, lentils, chicken, sardines, chickpeas",
+          dislikes: curatedRecipes().filter((entry) => entry.meal === "main").map((entry) => entry.recipe.ingredients[0].food.name).join(", "),
         },
         [],
       ),
     ).toEqual([]);
+  });
+  it("lets every main dish, including Bosnian and library recipes, enter weekly plans", () => {
+    const seen = new Set(Array.from({ length: curatedRecipes().length }, (_, day) =>
+      generateWeek(`2026-11-${String(day % 28 + 1).padStart(2, "0")}`, profile, []),
+    ).flat().map((entry) => entry.recipe.id));
+    curatedRecipes().filter((entry) => entry.meal === "main").forEach((entry) =>
+      expect(seen.has(entry.recipe.id), entry.recipe.name).toBe(true),
+    );
   });
   it("logs a stable cooked-food snapshot id that can be deduplicated on retries", () => {
     const first = plannedLog(plan),
@@ -314,3 +317,25 @@ describe("weekly meal planning", () => {
     expect(first.grams).toBe(280);
   });
 });
+describe("food diary protein hints", () => {
+  it("only hints on nonempty breakfast, lunch or dinner below 25 g", () => {
+    expect(needsProteinHint("breakfast", 1, 24.9)).toBe(true);
+    expect(needsProteinHint("lunch", 1, 25)).toBe(false);
+    expect(needsProteinHint("dinner", 0, 0)).toBe(false);
+    expect(needsProteinHint("snack", 1, 0)).toBe(false);
+  });
+});
+describe("Bosnian curated recipes", () => {
+  it("adds local dishes and filters meat dishes for vegetarian and halal diets", () => {
+    const recipes = curatedRecipes();
+    for (const key of ["bosanski-lonac", "cevapi-somun", "krompirusa", "musaka", "sataras"])
+      expect(recipes.some((item) => item.recipe.id === `weekly:${key}`)).toBe(true);
+    for (const item of recipes.filter((item) => ["bosanski-lonac", "cevapi-somun", "musaka"].includes(item.recipe.id.slice(7)))) {
+      expect(allowedRecipe(item.recipe, { ...profile, diet: "vegetarian" })).toBe(false);
+      expect(allowedRecipe(item.recipe, { ...profile, diet: "halal" })).toBe(false);
+    }
+    expect(allowedRecipe(recipes.find((item) => item.recipe.id === "weekly:sataras")!.recipe, { ...profile, diet: "vegetarian" })).toBe(true);
+  });
+});
+
+

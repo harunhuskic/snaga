@@ -40,6 +40,7 @@ export const profileSchema = z.preprocess(
     days: z.number().int().min(2).max(6),
     minutes: finite.min(15).max(120),
     location: z.enum(["gym", "home"]),
+    planStyle: z.enum(["standard", "ranked"]).optional(),
     equipment: z.array(
       z.enum(["machines", "dumbbells", "barbell", "bands", "bodyweight"]),
     ),

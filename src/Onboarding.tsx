@@ -152,8 +152,8 @@ export default function Onboarding({
     <div className="onboarding">
       <div className="onboard-story">
         <div className="brand">
-          <span className="brand-symbol">
-            s<span>•</span>
+          <span className="brand-symbol" aria-hidden="true">
+            <img src="/icon.svg" alt="" width="40" height="40" />
           </span>
           snaga<span className="brand-dot">.</span>
         </div>

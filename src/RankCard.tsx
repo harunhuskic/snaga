@@ -18,7 +18,8 @@ export default function RankCard({ workouts, lang, compact = false }: { workouts
   const name = result.rank[lang];
   if (compact) return <div className={`rank-mini rank-${result.rank.id}`}>
     <RankBadge level={result.level} />
-    <div><span className="eyebrow">{t("Your rank", "Tvoj rang")}</span><strong>{name}</strong><small>{number(result.xp, lang)} XP</small></div>
+    <div><strong>{name}</strong><small>{number(result.xp, lang)} XP</small></div>
+    <progress max={1} value={result.progress} aria-label={t("Progress to next rank", "Napredak do sljedećeg ranga")} />
   </div>;
   return <section id="training-rank" className={`rank-card panel rank-${result.rank.id}`} aria-label={t("Training rank", "Rang treninga")}>
     <div className="rank-summary">

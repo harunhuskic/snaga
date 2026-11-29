@@ -133,3 +133,11 @@ it("retains strength prescriptions and fat-loss effort when muscle, fat loss and
     program.flatMap((day) => day.exercises).every((entry) => entry.rir === 3),
   ).toBe(true);
 });
+
+it("keeps tier-list library extras out of generated plans so existing programs do not change", () => {
+  const gym = { ...profile, days: 6, location: "gym" as const, equipment: ["dumbbells", "barbell", "bands", "machines"] as Profile["equipment"] };
+  const ids = buildProgram(gym, "gym").flatMap((day) => day.exercises.map((e) => e.exercise.id));
+  expect(ids.length).toBeGreaterThan(0);
+  expect(ids.every((id) => exercises.find((e) => e.id === id)?.auto)).toBe(true);
+  expect(exercises.filter((e) => !e.auto).length).toBe(18);
+});

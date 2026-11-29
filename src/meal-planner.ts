@@ -11,6 +11,7 @@ import {
   type Recipe,
 } from "./domain";
 import { foods } from "./foods";
+import { libraryRecipes, type RecipeTag, type RecipeDef } from "./recipe-library";
 
 export const allergyGroups = [
   ["milk", "mlijeko", "dairy", "lactose", "laktoza", "sir", "jogurt"],
@@ -34,17 +35,8 @@ export const unknownAllergies = (profile: Profile) =>
   );
 export function allowedRecipe(recipe: Recipe, profile: Profile) {
   if (
-    ![
-      "oats",
-      "eggs",
-      "grah",
-      "lentils",
-      "chicken",
-      "polenta",
-      "salad",
-      "yogurt",
-      "potato",
-    ].some((key) => recipe.id === `weekly:${key}`) ||
+    !recipe.id.startsWith("weekly:") ||
+    !curatedRecipeIds.has(recipe.id) ||
     recipe.ingredients.some((i) => !foods.some((f) => f.id === i.food.id))
   )
     return false;
@@ -62,17 +54,13 @@ export function allowedRecipe(recipe: Recipe, profile: Profile) {
     return false;
   if (
     profile.diet === "vegetarian" &&
-    /chicken|beef|turkey|tuna|sardines|trout|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(
-      text,
-    )
+    /chicken|beef|turkey|tuna|sardines|trout|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(text)
   )
     return false;
   // No certification is available for generic meat, so halal suggestions omit it.
   return !(
     profile.diet === "halal" &&
-    /chicken|beef|turkey|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(
-      text,
-    )
+    /chicken|beef|turkey|pork|lamb|sausage|bacon|ham\b|svinjet|janjet|kobasic|slanina/.test(text)
   );
 }
 export const shiftDate = (date: string, days: number) => {
@@ -84,6 +72,9 @@ export type PlannedRecipe = {
   recipe: Recipe;
   minutes: number;
   method: [string, string];
+  meal: RecipeDef["meal"];
+  tags: RecipeTag[];
+  source?: RecipeDef["source"];
 };
 export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
   const catalogue = new Map([...foods, ...overrides].map((f) => [f.id, f]));
@@ -94,6 +85,9 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
     minutes: number,
     items: [string, number][],
     method: [string, string],
+    meal: RecipeDef["meal"],
+    tags: RecipeTag[],
+    source?: RecipeDef["source"],
   ): PlannedRecipe => ({
     recipe: {
       id: `weekly:${key}`,
@@ -106,6 +100,9 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
     },
     minutes,
     method,
+    meal,
+    tags,
+    source,
   });
   return [
     make(
@@ -122,6 +119,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Simmer oats in milk; add sliced banana. Weigh the final yield.",
         "Kuhajte zob u mlijeku; dodajte bananu. Izvažite gotovo jelo.",
       ],
+      "breakfast", ["quick", "budget", "vegetarian"],
     ),
     make(
       "eggs",
@@ -138,6 +136,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Cook eggs thoroughly in oil; serve with bread and tomato.",
         "Ispecite jaja na ulju; poslužite s hljebom i paradajzom.",
       ],
+      "breakfast", ["quick", "high-protein", "vegetarian"],
     ),
     make(
       "grah",
@@ -155,6 +154,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Soften onion and carrot in oil. Add cooked drained beans, tomato and water; simmer 20 minutes.",
         "Dinstajte luk i mrkvu na ulju. Dodajte kuhani ocijeđeni grah, paradajz i vodu; kuhajte 20 minuta.",
       ],
+      "main", ["budget", "vegetarian", "bosnian"],
     ),
     make(
       "lentils",
@@ -172,6 +172,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Cook rice with water. Simmer vegetables in oil, add cooked lentils and mix with rice.",
         "Skuhajte rižu u vodi. Dinstajte povrće na ulju, dodajte kuhanu leću i pomiješajte s rižom.",
       ],
+      "main", ["budget", "vegetarian"],
     ),
     make(
       "chicken",
@@ -188,6 +189,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Cook rice. Cook chicken to 74°C throughout, add cooked peas; combine.",
         "Skuhajte rižu. Piletinu termički obradite do 74°C u sredini, dodajte kuhani grašak i pomiješajte.",
       ],
+      "main", ["high-protein"],
     ),
     make(
       "polenta",
@@ -203,6 +205,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Cook cornmeal in water following its package; serve with cheese and yogurt.",
         "Skuhajte kukuruzno brašno u vodi prema pakovanju; poslužite sa sirom i jogurtom.",
       ],
+      "breakfast", ["quick", "high-protein", "vegetarian", "budget"],
     ),
     make(
       "salad",
@@ -219,6 +222,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Mix cooked chickpeas and chopped vegetables with oil. Keep chilled.",
         "Pomiješajte kuhani slanutak i narezano povrće s uljem. Čuvajte u frižideru.",
       ],
+      "main", ["quick", "vegetarian", "budget"],
     ),
     make(
       "yogurt",
@@ -234,6 +238,7 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Mix oats, yogurt and chopped apple; refrigerate until serving.",
         "Pomiješajte zob, jogurt i narezanu jabuku; držite u frižideru do posluživanja.",
       ],
+      "breakfast", ["quick", "high-protein", "vegetarian"],
     ),
     make(
       "potato",
@@ -249,9 +254,60 @@ export function curatedRecipes(overrides: Food[] = []): PlannedRecipe[] {
         "Boil potatoes until tender. Serve with drained canned sardines and sliced cabbage.",
         "Skuhajte krompir. Poslužite s ocijeđenom sardinom iz konzerve i narezanim kupusom.",
       ],
+      "main", ["high-protein", "budget"],
     ),
+    make(
+      "bosanski-lonac",
+      "Bosnian pot / Bosanski lonac",
+      1400,
+      90,
+      [["beef", 400], ["potato", 300], ["cabbage", 250], ["carrot", 150], ["onion", 100], ["tomato", 200]],
+      ["Layer beef and chopped vegetables in a pot, add water and simmer gently until tender.", "Slažite junetinu i narezano povrće u lonac, dodajte vodu i lagano kuhajte dok ne omekša."],
+      "main", ["bosnian"],
+    ),
+    make(
+      "cevapi-somun",
+      "Ćevapi with somun / Ćevapi sa somunom",
+      700,
+      30,
+      [["beef", 400], ["onion", 50], ["somun", 250]],
+      ["Shape seasoned beef into small patties and cook through on a hot pan; serve with somun and onion.", "Začinjenu junetinu oblikujte u male pljeskavice i dobro ispecite na vrućoj tavi; poslužite sa somunom i lukom."],
+      "main", ["bosnian", "high-protein"],
+    ),
+    make(
+      "krompirusa",
+      "Potato pita bake / Krompiruša",
+      1000,
+      55,
+      [["potato", 650], ["flour", 250], ["onion", 80], ["sunflower-oil", 20]],
+      ["Mix grated potato and onion with flour and water; bake in an oiled dish until golden.", "Pomiješajte naribani krompir i luk s brašnom i vodom; pecite u nauljenoj posudi dok ne porumeni."],
+      "main", ["bosnian", "vegetarian", "budget"],
+    ),
+    make(
+      "musaka",
+      "Potato and beef moussaka / Musaka s krompirom i junetinom",
+      1200,
+      65,
+      [["potato", 700], ["beef", 350], ["onion", 100], ["eggs", 100], ["yogurt", 100]],
+      ["Layer sliced potatoes with browned beef and onion; pour over beaten egg and yogurt, then bake until tender.", "Slažite krompir narezan na kriške s proprženom junetinom i lukom; prelijte umućenim jajetom i jogurtom pa pecite dok ne omekša."],
+      "main", ["bosnian", "high-protein"],
+    ),
+    make(
+      "sataras",
+      "Sataraš with eggs / Sataraš s jajima",
+      800,
+      30,
+      [["tomato", 350], ["pepper", 250], ["onion", 100], ["eggs", 100], ["sunflower-oil", 15]],
+      ["Soften onion and pepper in oil, add tomato and simmer; stir in eggs and cook through.", "Dinstajte luk i papriku na ulju, dodajte paradajz i kuhajte; umiješajte jaja i dobro ih termički obradite."],
+      "main", ["bosnian", "vegetarian", "budget"],
+    ),
+    ...libraryRecipes
+      .filter((entry) => entry.items.every(([id]) => catalogue.has(`builtin:${id}`)))
+      .map((entry) => make(entry.key, entry.name, entry.yieldGrams, entry.minutes,
+        entry.items, entry.method, entry.meal, entry.tags, entry.source)),
   ];
 }
+const curatedRecipeIds = new Set(curatedRecipes().map((entry) => entry.recipe.id));
 export function cookingTime(
   plans: MealPlan[],
   date: string,
@@ -288,20 +344,10 @@ export function generateWeek(
   const choices = curatedRecipes(overrides).filter((r) =>
     allowedRecipe(r.recipe, profile),
   );
-  const breakfasts = choices.filter((r) =>
-    ["weekly:oats", "weekly:eggs", "weekly:yogurt", "weekly:polenta"].includes(
-      r.recipe.id,
-    ),
-  );
-  const mains = choices.filter((r) =>
-    [
-      "weekly:grah",
-      "weekly:lentils",
-      "weekly:chicken",
-      "weekly:potato",
-      "weekly:salad",
-    ].includes(r.recipe.id),
-  );
+  const breakfasts = choices.filter((r) => r.meal === "breakfast");
+  const mains = choices.filter((r) => r.meal === "main");
+  const snacks = choices.filter((r) => r.meal === "snack");
+  const rotation = Math.floor(new Date(`${start}T12:00:00`).getTime() / 86400000);
   const target = nutrition(profile);
   const perMeal = target ? target.calories / profile.meals : null;
   const slots: MealPlan["meal"][] =
@@ -331,15 +377,15 @@ export function generateWeek(
         continue;
       const cookDay = day - (day % 2);
       const main = meal === "lunch" || meal === "dinner";
-      const pool = main ? mains : breakfasts;
+      const pool = main ? mains : meal === "snack" && snacks.length ? snacks : breakfasts;
       // Rotate actual main dishes; time overages remain visible instead of replacing every hot meal with oats.
       let preferred =
-        pool[(Math.floor(day / 2) + (main ? 0 : slot)) % pool.length];
+        pool[(rotation + Math.floor(day / 2) + (main ? 0 : slot)) % pool.length];
       if (
         !main &&
         (meal === "snack" ||
           preferred.minutes +
-            mains[Math.floor(day / 2) % mains.length].minutes >
+            mains[(rotation + Math.floor(day / 2)) % mains.length].minutes >
             profile.cookingMinutes)
       )
         preferred = pool.reduce((quickest, candidate) =>

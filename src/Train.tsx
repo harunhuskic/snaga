@@ -29,6 +29,9 @@ import {
   type ProgramDay,
 } from "./exercises";
 import WorkoutCalendar from "./WorkoutCalendar";
+import MoveDemo from "./MoveDemo";
+import Sheet from "./Sheet";
+import { useTabIndicator } from "./fluid-ui";
 import {
   emptySet,
   nextProposal,
@@ -37,6 +40,9 @@ import {
 } from "./progression";
 import { addSuggestedWarmups, suggestedWarmups } from "./warmup";
 import { trainingRank } from "./ranks";
+import PlateCalculator from "./PlateCalculator";
+import SessionRecap, { type RecapData } from "./SessionRecap";
+import { isPersonalRecord } from "./training-features";
 
 const newSet = emptySet;
 export default function Train({
@@ -51,6 +57,8 @@ export default function Train({
   const [tab, setTab] = useState<"plan" | "calendar" | "library" | "history">(
     "plan",
   );
+  const tabsNav = useRef<HTMLElement>(null);
+  useTabIndicator(tabsNav, tab);
   const [location, setLocation] = useState(profile?.location ?? "home");
   const [query, setQuery] = useState("");
   const [equipment, setEquipment] = useState("all");
@@ -66,6 +74,10 @@ export default function Train({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [restDuration, setRestDuration] = useState(120);
+  const completedRest = useRef<number | null>(null);
+  const [prBurst, setPrBurst] = useState<{ name: string } | null>(null);
+  const [recap, setRecap] = useState<RecapData | null>(null);
   const serial = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef(draft);
   latest.current = draft;
@@ -85,32 +97,16 @@ export default function Train({
     return () => window.clearInterval(timer);
   }, [draft?.restUntil]);
   useEffect(() => {
-    if (!detail) return;
-    const previous = document.activeElement;
-    const dialog = document.querySelector<HTMLElement>(
-      '[aria-labelledby="exercise-title"]',
-    );
-    const trap = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || !dialog) return;
-      const controls = Array.from(
-        dialog.querySelectorAll<HTMLElement>("button, a[href]"),
-      );
-      const first = controls[0],
-        last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", trap);
-    return () => {
-      document.removeEventListener("keydown", trap);
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, [detail]);
+    const deadline = draft?.restUntil;
+    if (!deadline || draft.finishedAt || now < deadline || completedRest.current === deadline) return;
+    completedRest.current = deadline;
+    navigator.vibrate?.([200, 100, 200]);
+  }, [draft?.restUntil, draft?.finishedAt, now]);
+  useEffect(() => {
+    if (!prBurst) return;
+    const timer = window.setTimeout(() => setPrBurst(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [prBurst]);
   useEffect(() => {
     if (draft)
       document
@@ -198,6 +194,9 @@ export default function Train({
         notify(after.level > before.level
           ? `${message} ${t("Rank up", "Novi rang")}: ${after.rank[lang]}!`
           : message);
+        if (next.finishedAt && !state.workouts.find(workout => workout.id === next.id)?.finishedAt) {
+          setRecap({ session: next, before, after });
+        }
       }
     } catch {
       setError(
@@ -401,6 +400,10 @@ export default function Train({
 
   return (
     <div className="stack training-view">
+      <div className="training-pr-announcement" role="status" aria-live="polite" aria-atomic="true">
+        {prBurst && <div className="training-pr-burst"><strong>{t("NEW PR!", "NOVI REKORD!")}</strong><span>{prBurst.name}</span></div>}
+      </div>
+      {recap && <SessionRecap data={recap} lang={lang} close={() => setRecap(null)} />}
       <header className="panel-head">
         <div>
           <p className="eyebrow">
@@ -417,7 +420,8 @@ export default function Train({
         <Dumbbell size={36} aria-hidden="true" />
       </header>
       <nav
-        className="tabs"
+        ref={tabsNav}
+        className="tabs fluid-tabs"
         aria-label={t("Training sections", "Sekcije treninga")}
       >
         {(["plan", "calendar", "library", "history"] as const).map((key) => (
@@ -492,16 +496,18 @@ export default function Train({
             style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
           >
             {!draft.finishedAt && (
-              <div className="notice row between">
+              <div className="notice row between comic-rest">
                 <div>
                   <Timer size={18} aria-hidden="true" />{" "}
-                  <strong aria-live="off">
+                  <strong className="comic-rest-digits" aria-live="off">
                     {draft.restUntil
                       ? rest > 0
                         ? `${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}`
                         : t("Rest complete", "Odmor završen")
                       : t("Rest timer", "Mjerač odmora")}
                   </strong>
+                  <p role="status">{draft.restUntil && rest === 0 ? t("Rest complete", "Odmor završen") : ""}</p>
+                  {draft.restUntil && <div className="comic-rest-track" aria-hidden="true"><span style={{ transform: `scaleX(${Math.min(1, rest / restDuration)})` }} /></div>}
                   <p className="muted">
                     {t(
                       "Deadline is saved. Keep the app open to see it; no background alerts.",
@@ -516,6 +522,7 @@ export default function Train({
                       className="btn small"
                       onClick={() => {
                         setNow(Date.now());
+                        setRestDuration(seconds);
                         update({
                           ...draft,
                           restUntil: Date.now() + seconds * 1000,
@@ -578,7 +585,9 @@ export default function Train({
                           </span>
                         )}
                       </h3>
-                      <p className="muted">{entry.target}</p>
+                      <p className="muted">{plan
+                        ? `${plan.min}–${plan.max} ${plan.exercise.timed ? t("sec", "sek") : t("reps", "ponavljanja")} · ${t("rest", "odmor")} ${plan.rest / 60} min · ${t(`stop ${plan.rir} reps short`, `stanite ${plan.rir} ponavljanja prije otkaza`)}`
+                        : entry.target.replace(/(\d+) RIR/g, (_, reps: string) => t(`stop ${reps} reps short`, `stanite ${reps} ponavljanja prije otkaza`))}</p>
                       <small>{entry.convention}</small>
                     </div>
                     {exercise && (
@@ -688,6 +697,9 @@ export default function Train({
                       </div>
                     </details>
                   )}
+                  {exercise?.equipment === "barbell" && !entry.skipped && (
+                    <PlateCalculator key={`${draft.id}-${entry.exerciseId}`} load={entry.sets.find(set => !set.done && !set.warmup)?.load ?? entry.sets.find(set => !set.warmup)?.load ?? 0} lang={lang} />
+                  )}
                   {!entry.skipped && (
                     <div
                       className="table-wrap"
@@ -705,11 +717,11 @@ export default function Train({
                             <th>
                               <abbr
                                 title={t(
-                                  "Repetitions in reserve (optional)",
-                                  "Ponavljanja u rezervi (neobavezno)",
+                                  "Reps you could still do with good form; optional (RIR)",
+                                  "Ponavljanja koja biste još mogli pravilno izvesti; neobavezno (RIR)",
                                 )}
                               >
-                                RIR
+                                {t("Reps left", "Preostala pon.")}
                               </abbr>
                             </th>
                             <th>{t("Warm-up", "Zagrijavanje")}</th>
@@ -814,8 +826,28 @@ export default function Train({
                                       return;
                                     }
                                     setError("");
-                                    updateSet(index, set.id, {
-                                      done: e.target.checked,
+                                    const done = e.target.checked;
+                                    const workingDone = done && !set.warmup;
+                                    const record = workingDone && isPersonalRecord(
+                                      state.workouts.filter(session => session.id !== draft.id),
+                                      entry.exerciseId,
+                                      { ...set, done },
+                                      exercise?.timed ?? false,
+                                    );
+                                    // Haptic fires with the tick itself: a light tap for a set, a double beat for a PR.
+                                    if (done) navigator.vibrate?.(record ? [18, 60, 28] : 10);
+                                    if (record) setPrBurst({ name: exerciseName(entry, lang) });
+                                    const seconds = plan?.rest ?? 90;
+                                    if (workingDone) {
+                                      setNow(Date.now());
+                                      setRestDuration(seconds);
+                                    }
+                                    update({
+                                      ...draft,
+                                      restUntil: workingDone ? Date.now() + seconds * 1000 : draft.restUntil,
+                                      exercises: draft.exercises.map((item, entryIndex) => entryIndex === index
+                                        ? { ...item, sets: item.sets.map(itemSet => itemSet.id === set.id ? { ...itemSet, done } : itemSet) }
+                                        : item),
                                     });
                                   }}
                                 />
@@ -1050,17 +1082,64 @@ export default function Train({
       </div>
       {tab === "plan" && (
         <>
-          <section className="panel stack">
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">
-                  {t("YOUR ORIGINAL SNAGA PLAN", "VAŠ ORIGINALNI SNAGA PLAN")}
-                </p>
-                <h2>
-                  {profile.days}{" "}
-                  {t("days. A sustainable rhythm.", "dana. Održiv ritam.")}
-                </h2>
-              </div>
+          <div className="program-grid">
+            {program.map((day, index) => (
+              <section key={index} className="panel stack">
+                <div className="row between">
+                  <span className="eyebrow">
+                    {t("DAY", "DAN")} {index + 1}
+                  </span>
+                  <span className="badge">
+                    ~{day.estimatedMinutes} min · {day.exercises.length}{" "}
+                    {t("exercises", "vježbi")}
+                  </span>
+                </div>
+                <h2>{lang === "bs" ? day.nameBs : day.name}</h2>
+                <button
+                  className={`btn ${index === 0 ? "primary" : "secondary"}`}
+                  disabled={busy || (!!draft && !draft.finishedAt)}
+                  onClick={() => void start(day)}
+                >
+                  <Play size={16} />
+                  {draft && !draft.finishedAt
+                    ? t("Resume session above", "Nastavite trening iznad")
+                    : t("Start this session", "Započnite ovaj trening")}
+                </button>
+                <details className="plan-exercises">
+                  <summary>{t("View exercises", "Pogledajte vježbe")}</summary>
+                {day.missingPull && (
+                  <p className="notice">
+                    {t(
+                      "No supported pulling equipment. Floor drills are not a substitute for loaded rows or pulldowns. Add dumbbells, an intact band with a safe setup, or gym machines in your profile; this day is incomplete without pulling.",
+                      "Nema opreme za povlačenje. Vježbe na podu ne zamjenjuju veslanje ili lat povlačenje. U profil dodajte bučice, neoštećenu traku sa sigurnom postavkom ili sprave; ovaj dan nije potpun bez povlačenja.",
+                    )}
+                  </p>
+                )}
+                {day.exercises.map(
+                  ({ exercise: e, sets, min, max, rest, rir }) => (
+                    <button
+                      key={e.id}
+                      className="list-item row between"
+                      onClick={() => setDetail(e)}
+                    >
+                      <span>
+                        <strong>{exerciseName(e, lang)}</strong>
+                        <small className="muted" style={{ display: "block" }}>
+                          {sets} {t("sets", "serije")} · {min}–{max}{" "}
+                          {e.timed ? t("sec", "sek") : t("reps", "ponavljanja")} · {t("rest", "odmor")} {rest / 60} min · {t(`stop ${rir} reps short`, `stanite ${rir} ponavljanja prije otkaza`)}
+                        </small>
+                      </span>
+                      <ChevronRight size={16} />
+                    </button>
+                  ),
+                )}
+                </details>
+              </section>
+            ))}
+          </div>
+          <details className="panel plan-settings">
+            <summary>{t("Plan settings ⚙", "Postavke plana ⚙")}</summary>
+            <div className="stack">
               <div className="row">
                 {(["home", "gym"] as const).map((value) => (
                   <button
@@ -1072,6 +1151,20 @@ export default function Train({
                   </button>
                 ))}
               </div>
+            <div className="row wrap" role="group" aria-label={t("Plan style", "Vrsta plana")}>
+              {(["standard", "ranked"] as const).map(planStyle => (
+                <button key={planStyle} className={`chip ${(profile.planStyle ?? "standard") === planStyle ? "active" : ""}`}
+                  aria-pressed={(profile.planStyle ?? "standard") === planStyle} disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void save("profile", { ...profile, planStyle })
+                      .then(() => { setError(""); notify(t("Plan style saved. Active sessions are unchanged.", "Vrsta plana spremljena. Aktivni treninzi ostaju nepromijenjeni.")); })
+                      .catch(() => setError(t("Could not save plan style.", "Vrsta plana nije spremljena.")))
+                      .finally(() => setBusy(false));
+                  }}>
+                  {planStyle === "ranked" ? t("Top-ranked", "Najbolje rangirane") : t("Standard", "Standardni")}
+                </button>
+              ))}
             </div>
             <form
               className="row wrap"
@@ -1126,6 +1219,12 @@ export default function Train({
                 )}
               </small>
             </form>
+            </div>
+          </details>
+          <details className="panel plan-rules">
+            <summary>{t("How this plan works", "Kako ovaj plan funkcionira")} <span aria-hidden="true">ⓘ</span></summary>
+            <div className="stack">
+              <p>{t("Reps left (RIR) means how many more good repetitions you could do. “Stop 3 reps short” means finish while you could still do 3 with good form.", "Preostala ponavljanja (RIR) označavaju koliko biste pravilnih ponavljanja još mogli izvesti. „Stanite 3 ponavljanja prije otkaza” znači završiti dok biste još mogli pravilno izvesti 3 ponavljanja.")}</p>
             <p>
               {t(
                 "Built around your selected equipment, experience and available days. Not a copied coach program. Location does not add equipment: update your profile if your setup changes.",
@@ -1195,60 +1294,8 @@ export default function Train({
                 )}
               </p>
             )}
-          </section>
-          <div className="program-grid">
-            {program.map((day, index) => (
-              <section key={index} className="panel stack">
-                <div className="row between">
-                  <span className="eyebrow">
-                    {t("DAY", "DAN")} {index + 1}
-                  </span>
-                  <span className="badge">
-                    ~{day.estimatedMinutes} min · {day.exercises.length}{" "}
-                    {t("exercises", "vježbi")}
-                  </span>
-                </div>
-                <h2>{lang === "bs" ? day.nameBs : day.name}</h2>
-                {day.missingPull && (
-                  <p className="notice">
-                    {t(
-                      "No supported pulling equipment. Floor drills are not a substitute for loaded rows or pulldowns. Add dumbbells, an intact band with a safe setup, or gym machines in your profile; this day is incomplete without pulling.",
-                      "Nema opreme za povlačenje. Vježbe na podu ne zamjenjuju veslanje ili lat povlačenje. U profil dodajte bučice, neoštećenu traku sa sigurnom postavkom ili sprave; ovaj dan nije potpun bez povlačenja.",
-                    )}
-                  </p>
-                )}
-                {day.exercises.map(
-                  ({ exercise: e, sets, min, max, rest, rir }) => (
-                    <button
-                      key={e.id}
-                      className="list-item row between"
-                      onClick={() => setDetail(e)}
-                    >
-                      <span>
-                        <strong>{exerciseName(e, lang)}</strong>
-                        <small className="muted" style={{ display: "block" }}>
-                          {sets} × {min}–{max}{" "}
-                          {e.timed ? "s" : t("reps", "pon.")} · {rest}s{" "}
-                          {t("rest", "odmor")} · {rir} RIR
-                        </small>
-                      </span>
-                      <ChevronRight size={16} />
-                    </button>
-                  ),
-                )}
-                <button
-                  className="btn primary"
-                  disabled={busy || (!!draft && !draft.finishedAt)}
-                  onClick={() => void start(day)}
-                >
-                  <Play size={16} />
-                  {draft && !draft.finishedAt
-                    ? t("Resume session above", "Nastavite trening iznad")
-                    : t("Start this session", "Započni ovaj trening")}
-                </button>
-              </section>
-            ))}
-          </div>
+            </div>
+          </details>
         </>
       )}
       {tab === "library" && (
@@ -1259,8 +1306,8 @@ export default function Train({
               <p className="muted">
                 {exercises.length}{" "}
                 {t(
-                  "exercise guides with technique cues and labelled video references.",
-                  "vodiča za vježbe s uputama za tehniku i označenim videoizvorima.",
+                  "exercise guides, each with an animated comic demo and technique cues.",
+                  "vodiča za vježbe, svaki s animiranim strip prikazom i uputama za tehniku.",
                 )}
               </p>
             </div>
@@ -1317,7 +1364,14 @@ export default function Train({
                     {equipmentName(e.equipment, lang)}
                   </small>
                 </span>
-                <ChevronRight size={18} />
+                <span className="row">
+                  {e.tier && (
+                    <span className={`tier-badge${e.tier.rank.startsWith("S") ? " top" : ""}`}>
+                      {e.tier.rank} {t("tier", "rang")}
+                    </span>
+                  )}
+                  <ChevronRight size={18} />
+                </span>
               </button>
             ))}
           {!exercises.some(
@@ -1458,21 +1512,10 @@ export default function Train({
         </section>
       )}
       {detail && (
-        <div
-          className="modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDetail(null);
-          }}
-        >
-          <section
-            className="modal stack"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="exercise-title"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setDetail(null);
-            }}
-          >
+        <Sheet
+          labelledBy="exercise-title"
+          onClose={() => setDetail(null)}
+          header={(dismiss) => (
             <div className="panel-head">
               <div>
                 <p className="eyebrow">
@@ -1484,11 +1527,41 @@ export default function Train({
                 autoFocus
                 className="icon-btn"
                 aria-label={t("Close guide", "Zatvori vodič")}
-                onClick={() => setDetail(null)}
+                onClick={dismiss}
               >
                 <X />
               </button>
             </div>
+          )}
+        >
+            <MoveDemo
+              id={detail.id}
+              lang={lang}
+              name={exerciseName(detail, lang)}
+            />
+            {detail.tier && (
+              <p className="small-text">
+                <span className={`tier-badge${detail.tier.rank.startsWith("S") ? " top" : ""}`}>
+                  {detail.tier.rank} {t("tier", "rang")}
+                </span>{" "}
+                {t("Jeff Nippard's ranking in", "Rang Jeffa Nipparda u videu")}{" "}
+                <a target="_blank" rel="noopener noreferrer" href={detail.tier.url}>
+                  {detail.tier.title} ↗
+                </a>
+                . {t(
+                  "A hypertrophy ranking for most lifters, not a rule for you.",
+                  "Rang za rast mišića za većinu vježbača, ne pravilo za vas.",
+                )}
+              </p>
+            )}
+            {!detail.auto && (
+              <p className="muted small-text">
+                {t(
+                  "Library extra: included in Top-ranked plans when suitable, or choose Substitute during a session.",
+                  "Dodatna vježba: ulazi u najbolje rangirane planove kada odgovara ili odaberite Zamijeni tokom treninga.",
+                )}
+              </p>
+            )}
             <h3>{t("Technique essentials", "Osnove tehnike")}</h3>
             <p>{lang === "bs" ? detail.cueBs : detail.cue}</p>
             <p className="notice">{detail.convention}</p>
@@ -1498,35 +1571,20 @@ export default function Train({
                 "Krećite se kontrolisano, dišite i koristite bezbolan opseg. Stanite pri oštrom bolu, vrtoglavici ili nelagodi u prsima. Provjerite opremu i postavke sprava; pitajte osoblje ako niste sigurni.",
               )}
             </p>
-            {detail.video ? (
-              <>
-                <a
-                  className="btn secondary"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={detail.video}
-                >
-                  {detail.videoTitle} ↗
+            {detail.video && (
+              <p className="muted small-text">
+                {t("Prefer a real person?", "Više volite stvarnu osobu?")}{" "}
+                <a target="_blank" rel="noopener noreferrer" href={detail.video}>
+                  {detail.videoCreator} · {detail.videoTitle} ↗
                 </a>
-                <p className="muted">
-                  {detail.videoCreator} · {detail.videoTitle}
-                  <br />
-                  {t(
-                    "Public technique reference; no affiliation or paid content. Internet access required.",
-                    "Javni izvor tehnike; bez povezanosti ili plaćenog sadržaja. Potreban internet.",
-                  )}
-                </p>
-              </>
-            ) : (
-              <p className="notice">
+                <br />
                 {t(
-                  "No individually verified video is available for this exact exercise. Follow the technique cues or ask a qualified coach.",
-                  "Nema pojedinačno provjerenog videa za ovu tačnu vježbu. Pratite upute za tehniku ili pitajte kvalifikovanog trenera.",
+                  "External video; no affiliation. Internet access required.",
+                  "Vanjski video; bez povezanosti. Potreban internet.",
                 )}
               </p>
             )}
-          </section>
-        </div>
+        </Sheet>
       )}
     </div>
   );
