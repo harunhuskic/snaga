@@ -3004,3 +3004,100 @@ h1 { text-shadow: -1.5px -1px 0 var(--cyan-ink), 2px 2px 0 var(--magenta); line-
 .mobile-brand .brand-symbol { width: 32px; height: 32px; margin-right: 8px; }
 .brand { text-shadow: -1px -1px 0 var(--cyan-ink), 1.5px 1.5px 0 var(--magenta); }
 .brand-dot { color: var(--magenta); }
+/* ExerciseStats: compact comic-ink training history and trend chart. */
+.exercise-history { gap: 16px; }
+.exercise-history h3 { margin: 0 0 8px; font-size: 1.25rem; }
+.exercise-history-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.exercise-history-stats > div { display: grid; gap: 4px; padding: 10px; border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--shadow); min-width: 0; }
+.exercise-history-stats small, .exercise-history-list time { color: var(--muted); }
+.exercise-history-stats strong { font-size: 1.2rem; }
+.exercise-history-stats time { font-size: .75rem; }
+.exercise-history-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.exercise-history-chart-head label { display: grid; gap: 4px; font-size: .75rem; }
+.exercise-history-chart-head select { max-width: 190px; }
+.exercise-history-chart { width: 100%; height: 150px; overflow: visible; background: var(--surface); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--shadow); }
+.exercise-history-chart line { stroke: var(--ink); stroke-width: .8; }
+.exercise-history-chart polyline { fill: none; stroke: var(--cyan-ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.exercise-history-chart circle { fill: var(--yellow); stroke: var(--ink); stroke-width: 1.2; }
+.exercise-history-data table, .exercise-history-records { width: 100%; border-collapse: collapse; text-align: left; }
+.exercise-history-data th, .exercise-history-data td, .exercise-history-records th, .exercise-history-records td { padding: 7px 5px; border-bottom: 1px solid var(--ink); }
+.exercise-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.exercise-history-list li { display: grid; gap: 4px; padding: 10px; border-left: 3px solid var(--magenta); background: var(--surface); }
+.exercise-history-empty { padding: 12px; border: 2px dashed var(--ink); }
+@media (min-width: 520px) { .exercise-history-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* TrainingBuilder: editable routines, custom movements, and shared-round brackets. */
+.training-group { border-left: 5px solid var(--cyan-ink); padding-left: 14px; }
+.training-group > .eyebrow { color: var(--cyan-ink); margin: 0; }
+.training-wake-lock { font-size: .85rem; gap: 8px; }
+.training-wake-lock input, .training-muscles input, .custom-exercise-form .row input { width: 20px; height: 20px; flex: 0 0 auto; }
+.training-picker { min-width: 0; }
+.training-picker-results { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
+.training-picker-results .list-item { width: 100%; text-align: left; }
+.training-picker-results small { display: block; }
+.custom-exercise-form { padding-top: 16px; }
+.training-builder-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
+.training-prescription { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.training-prescription input { min-width: 0; width: 100%; }
+.training-muscles { border: 1px solid var(--ink); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.training-muscles label { display: flex; align-items: center; gap: 8px; }
+.routine-builder .notice > strong { overflow-wrap: anywhere; }
+.set-table select { min-width: 100px; }
+@media (max-width: 420px) { .training-prescription { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ProgressApp: original muscle map, quiet streak stamp, recaps and account choice. */
+.muscle-heatmap { display: grid; gap: 12px; border-block: 2px dashed var(--ink); padding-block: 18px; }
+.muscle-heatmap h3 { margin: 0; }
+.muscle-body { width: min(100%, 360px); height: auto; justify-self: center; }
+.body-outline { fill: var(--surface); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.muscle-region { stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.muscle-body text { fill: var(--ink); font: 10px sans-serif; }
+.heat-0 { fill: #e4e5e8; background: #e4e5e8; }
+.heat-1 { fill: #a8e4df; background: #a8e4df; }
+.heat-2 { fill: var(--yellow); background: var(--yellow); }
+.heat-3 { fill: #ed9bc8; background: #ed9bc8; }
+.heat-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; padding: 0; margin: 0; list-style: none; font-size: .8rem; }
+.heat-legend li { display: flex; align-items: center; gap: 5px; }
+.heat-legend li > span { width: 15px; height: 15px; border: 1.5px solid var(--ink); }
+.recap-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.recap-stats > div { padding: 12px; border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--shadow); }
+.recap-stats dt { font-size: .75rem; color: var(--muted); }
+.recap-stats dd { margin: 4px 0 0; font-size: 1.3rem; font-weight: 800; overflow-wrap: anywhere; }
+.recap-card .field { min-width: 0; }
+.streak-chip { display: inline-flex; gap: 5px; align-items: center; font-size: .75rem; }
+.today-social-strip { gap: 8px; }
+.progress-friends-link { display: inline-flex; gap: 6px; margin-bottom: 14px; }
+.account-choice { max-width: 600px; margin: 32px auto; }
+.account-choice h2, .account-choice p { margin: 0; }
+@media (max-width: 500px) { .recap-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .account-choice { margin: 20px 16px; } }
+
+/* Nutrition: adaptive energy and reviewed recipe imports. */
+.adaptive-energy { border-left: 3px solid var(--cyan-ink); padding-left: 14px; }
+.adaptive-energy h3, .adaptive-energy p { margin: 0; }
+.recipe-import-row { border: 2px solid var(--ink); padding: 12px; min-width: 0; }
+.recipe-import-row.unmatched { border-left: 6px solid var(--magenta); background: var(--yellow); }
+.recipe-import-row strong, .recipe-source, .recipe-import-preview li { overflow-wrap: anywhere; }
+.recipe-import-row select { width: 100%; min-width: 0; }
+.recipe-import-preview ol { padding-left: 22px; }
+@media (max-width: 520px) { .recipe-import-row .form-grid { grid-template-columns: 1fr; } }
+
+/* Social: private training-circle cards and consistency standings. */
+.social-screen { min-width: 0; }
+.social-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.social-heading h2, .social-heading p, .social-summary h3, .social-summary p { margin: 0; }
+.social-refresh { align-self: flex-end; }
+.social-post { border-top: 5px solid var(--cyan-ink); overflow-wrap: anywhere; }
+.social-post > header { border-bottom: 2px dashed var(--ink); padding-bottom: 12px; }
+.social-summary time { color: var(--muted); font-size: .85rem; }
+.social-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.social-numbers > div { min-width: 0; padding: 10px; border: 2px solid var(--ink); }
+.social-numbers dt { font-size: .75rem; }
+.social-numbers dd { margin: 5px 0 0; font-weight: 800; font-size: 1.2rem; overflow-wrap: anywhere; }
+.social-note { border-left: 3px solid var(--magenta); padding-left: 12px; white-space: pre-wrap; }
+.social-leaderboard { margin: 0; padding-left: 26px; }
+.social-leaderboard li { padding: 14px 0; border-bottom: 2px solid var(--ink); }
+.social-leaderboard li > div { display: inline-flex; flex-direction: column; vertical-align: top; width: 60%; overflow-wrap: anywhere; }
+.social-leaderboard li > div:last-child { width: 40%; text-align: right; }
+.social-leaderboard small { color: var(--muted); }
+.social-screen .field input, .social-screen .field select, .social-screen .field textarea { width: 100%; min-width: 0; }
+@media (max-width: 400px) { .social-heading { align-items: flex-start; flex-direction: column; } .social-numbers { grid-template-columns: 1fr 1fr; } }

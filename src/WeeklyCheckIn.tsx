@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { ClipboardCheck, Scale, Ruler, TrendingUp } from "lucide-react";
-import { localDate, number, tr } from "./domain";
+import { localDate, number, nutrition, today, tr } from "./domain";
 import type { ViewProps } from "./domain";
 import { weeklyReview } from "./weekly-review";
+import { adaptiveTarget, estimateExpenditure } from "./adaptive-energy";
 
 export function ProgressSummary({
   state,
@@ -161,87 +162,21 @@ export default function WeeklyCheckIn({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const review = weeklyReview(state, fatigue, hunger);
-  const messages = {
-    ineligible: t(
-      "No automated calorie change for this profile. Tracking remains available; get individual guidance where appropriate.",
-      "Za ovaj profil nema automatske promjene kalorija. Praćenje ostaje dostupno; po potrebi potraži individualni savjet.",
-    ),
-    "recent-change": t(
-      "A target change was accepted within the last seven days. Collect a full week of data before changing it again.",
-      "Promjena cilja je prihvaćena u posljednjih sedam dana. Prikupi punu sedmicu podataka prije nove promjene.",
-    ),
-    incomplete: t(
-      "Confirm all food is logged for each of the previous 14 days in Food → Diary. Missing or edited days are not counted as complete, and never count as zero calories.",
-      "Potvrdi sve obroke za svaki od prethodnih 14 dana u Hrana → Dnevnik. Dani koji nedostaju ili su izmijenjeni ne smatraju se potpunim i nikada ne znače nula kalorija.",
-    ),
-    "weigh-ins": t(
-      "Add at least three distinct weigh-in days in each seven-day period before reviewing calories.",
-      "Dodaj barem tri različita dana mjerenja težine u svakom sedmodnevnom periodu prije pregleda kalorija.",
-    ),
-    recovery: t(
-      "High hunger or fatigue: no automatic adjustment. Review recovery, training load and food quality; seek qualified advice if symptoms persist.",
-      "Jaka glad ili umor: nema automatske promjene. Pregledaj oporavak, opterećenje i prehranu; potraži stručni savjet ako tegobe traju.",
-    ),
-    intake: t(
-      "Your complete-day intake differs substantially from the current target. Review logging and the target before changing calories.",
-      "Unos u potpunim danima znatno odstupa od trenutnog cilja. Provjeri dnevnik i cilj prije promjene kalorija.",
-    ),
-    recomposition: t(
-      "Weight is fairly stable while waist and comparable strength are encouraging. Keep calories steady for now; these are trends, not a body-fat measurement.",
-      "Težina je prilično stabilna, a struk i uporediva snaga pokazuju dobar smjer. Za sada zadrži kalorije; ovo su trendovi, ne mjerenje masnog tkiva.",
-    ),
-    steady: t(
-      "No change suggested. Keep the current target and collect another week of consistent data.",
-      "Ne predlaže se promjena. Zadrži trenutni cilj i prikupi još sedmicu dosljednih podataka.",
-    ),
-    increase: t(
-      "Your weight trend is below the selected goal range. Consider a small increase of 100 kcal/day, not a guaranteed correction.",
-      "Trend težine je ispod raspona odabranog cilja. Razmotri malo povećanje od 100 kcal dnevno; to nije garantovana korekcija.",
-    ),
-    decrease: t(
-      "Your weight trend is above the selected goal range. Consider a small decrease of 100 kcal/day, not a guaranteed correction.",
-      "Trend težine je iznad raspona odabranog cilja. Razmotri malo smanjenje od 100 kcal dnevno; to nije garantovana korekcija.",
-    ),
-  };
-  async function record(accept: boolean) {
+  async function record() {
     if (!state.profile || busy) return;
     setBusy(true);
     setError("");
-    const entry = {
-      id: saved?.id ?? `check-in:${weekStart}`,
-      weekStart,
-      reviewedAt: new Date().toISOString(),
-      fatigue,
-      hunger,
-      notes,
-      caloriesBefore: review.target?.calories ?? null,
-      caloriesSuggested: review.suggested,
-      accepted: saved?.accepted ?? false,
-    };
     try {
-      await save("checkIn", entry);
-      if (accept && review.suggested !== null) {
-        await save("profile", {
-          ...state.profile,
-          manualCalories: review.suggested,
-        });
-        await save("checkIn", { ...entry, accepted: true });
-      }
-      notify(
-        accept
-          ? t("New calorie target saved", "Novi kalorijski cilj sačuvan")
-          : t("Weekly check-in saved", "Sedmični pregled sačuvan"),
-      );
+      await save("checkIn", {
+        id: saved?.id ?? `check-in:${weekStart}`, weekStart,
+        reviewedAt: new Date().toISOString(), fatigue, hunger, notes,
+        caloriesBefore: review.target?.calories ?? null,
+        caloriesSuggested: null, accepted: saved?.accepted ?? false,
+      });
+      notify(t("Weekly check-in saved", "Sedmični pregled sačuvan"));
     } catch (cause) {
-      setError(
-        t(
-          "Could not finish saving. Check your target in Settings before retrying. ",
-          "Čuvanje nije završeno. Prije ponovnog pokušaja provjeri cilj u postavkama. ",
-        ) + (cause instanceof Error ? cause.message : String(cause)),
-      );
-    } finally {
-      setBusy(false);
-    }
+      setError(cause instanceof Error ? cause.message : t("Could not save. Your notes are still here.", "Spremanje nije uspjelo. Vaše bilješke su još ovdje."));
+    } finally { setBusy(false); }
   }
   return (
     <section className="panel stack">
@@ -256,8 +191,8 @@ export default function WeeklyCheckIn({
       </div>
       <p className="muted">
         {t(
-          "Suggestions use the previous 14 complete days, not today’s unfinished diary. Nothing changes without your approval.",
-          "Prijedlozi koriste prethodnih 14 potpunih dana, ne današnji nezavršeni dnevnik. Ništa se ne mijenja bez tvog odobrenja.",
+          "Reflect on your recovery and review an optional target estimate below. Nothing changes without your approval.",
+          "Razmotrite oporavak i opcionalnu procjenu cilja ispod. Ništa se ne mijenja bez vašeg odobrenja.",
         )}
       </p>
       <div className="form-grid">
@@ -298,22 +233,7 @@ export default function WeeklyCheckIn({
           </span>
         )}
       </div>
-      <p className="notice">{messages[review.reason]}</p>
-      {review.suggested !== null && (
-        <p>
-          <strong>
-            {review.target?.calories} → {review.suggested} kcal/
-            {t("day", "dan")}
-          </strong>
-          <br />
-          <small className="muted">
-            {t(
-              "Applying this sets an explicit manual calorie target. Protein stays governed by your existing settings.",
-              "Primjena postavlja izričit ručni kalorijski cilj. Proteini ostaju određeni postojećim postavkama.",
-            )}
-          </small>
-        </p>
-      )}
+      <AdaptiveEnergyCard state={state} lang={lang} save={save} notify={notify} recovery={fatigue >= 4 || hunger >= 4} />
       <label className="field">
         {t("Notes (optional)", "Bilješke (opcionalno)")}
         <textarea
@@ -332,29 +252,10 @@ export default function WeeklyCheckIn({
         <button
           className="btn secondary"
           disabled={busy}
-          onClick={() => void record(false)}
+          onClick={() => void record()}
         >
           {t("Save check-in", "Sačuvaj pregled")}
         </button>
-        {review.suggested !== null && (
-          <button
-            className="btn primary"
-            disabled={busy}
-            onClick={() => {
-              if (
-                confirm(
-                  t(
-                    `Apply ${review.suggested} kcal/day to your profile?`,
-                    `Primijeniti ${review.suggested} kcal dnevno na profil?`,
-                  ),
-                )
-              )
-                void record(true);
-            }}
-          >
-            {t("Apply suggested target", "Primijeni predloženi cilj")}
-          </button>
-        )}
         <a className="text-button" href="#food">
           {t("Review food diary", "Pregledaj dnevnik hrane")} ↗
         </a>
@@ -384,4 +285,57 @@ export default function WeeklyCheckIn({
       )}
     </section>
   );
+}
+
+export function AdaptiveEnergyCard({
+  state, lang, save, notify, recovery = false,
+}: Pick<ViewProps, "state" | "lang" | "save" | "notify"> & { recovery?: boolean }) {
+  const t = (en: string, bs: string) => tr(lang, en, bs);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [kept, setKept] = useState(false);
+  const date = today();
+  const estimate = estimateExpenditure(state.measurements, state.foodLogs, state.dayReviews, date);
+  const target = adaptiveTarget(estimate, state.profile, state.checkIns, date);
+  const suggested = recovery ? null : target.suggested;
+  async function apply() {
+    if (!state.profile || suggested === null || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      // Reserve the weekly change before saving, so partial failure cannot cause repeated adjustments.
+      await save("checkIn", {
+        id: `adaptive:${date}`, weekStart: date, reviewedAt: new Date().toISOString(),
+        fatigue: 3, hunger: 3, notes: t("Adaptive expenditure target", "Cilj na osnovu procijenjene potrošnje"),
+        caloriesBefore: nutrition(state.profile)?.calories ?? null, caloriesSuggested: suggested, accepted: true,
+      });
+      await save("profile", { ...state.profile, manualCalories: suggested });
+      notify(t("New calorie target saved", "Novi kalorijski cilj sačuvan"));
+    } catch {
+      setError(t("Saving did not finish. Check your manual target in Settings. To prevent repeated changes, another suggestion may wait seven days.", "Spremanje nije završeno. Provjerite ručni cilj u postavkama. Radi sprečavanja ponovljenih promjena, sljedeći prijedlog može čekati sedam dana."));
+    } finally { setBusy(false); }
+  }
+  return <section className="adaptive-energy stack" aria-label={t("Adaptive calorie target", "Prilagodljivi kalorijski cilj")}>
+    <h3>{t("Estimated expenditure", "Procijenjena potrošnja")}</h3>
+    {estimate.expenditure !== null ? <>
+      <p><strong>≈ {number(estimate.expenditure, lang)} kcal/{t("day", "dan")}</strong> · {t("Confidence:", "Pouzdanost:")} {estimate.confidence === "high" ? t("higher", "viša") : t("moderate", "umjerena")}</p>
+      <p className="muted">{t("Uses average intake on confirmed complete days and a smoothed weight trend over the last 28 days. Water changes and logging gaps can affect the estimate; this is not a direct measurement or medical advice.", "Koristi prosječan unos u potvrđenim potpunim danima i izglađeni trend težine tokom posljednjih 28 dana. Promjene vode i propusti u dnevniku mogu utjecati na procjenu; ovo nije direktno mjerenje ni medicinski savjet.")}</p>
+    </> : <p className="notice">{t("Not enough data yet.", "Još nema dovoljno podataka.")} {estimate.missing.includes("food") && t("Confirm at least 10 complete food days.", "Potvrdite najmanje 10 potpunih dana prehrane.")} {estimate.missing.includes("weight") && ` ${t("Add at least 3 distinct weigh-in days.", "Dodajte najmanje 3 različita dana mjerenja težine.")}`} {estimate.missing.includes("span") && ` ${t("Weigh-ins must span at least 10 days.", "Mjerenja težine moraju obuhvatati najmanje 10 dana.")}`}</p>}
+    <small className="muted">{estimate.completeDays}/28 {t("complete food days", "potpunih dana prehrane")} · {estimate.weighIns} {t("weigh-in days", "dana mjerenja težine")} · {estimate.span} {t("days between first and last", "dana između prvog i posljednjeg mjerenja")}</small>
+    {recovery ? <p className="notice">{t("High hunger or fatigue: keep the current target and review recovery first.", "Jaka glad ili umor: zadržite trenutni cilj i prvo razmotrite oporavak.")}</p>
+      : target.reason === "ineligible" ? <p className="muted">{t("No adaptive target for this profile. Tracking remains available.", "Za ovaj profil nema prilagodljivog cilja. Praćenje ostaje dostupno.")}</p>
+        : target.reason === "recent" ? <p className="notice">{t("A target was applied in the last seven days. Keep collecting data.", "Cilj je primijenjen u posljednjih sedam dana. Nastavite prikupljati podatke.")}</p>
+          : target.reason === "floor" ? <p className="notice">{t("No suggestion fits both the safety floor and the weekly change limit. Review your current target with qualified guidance.", "Nijedan prijedlog ne zadovoljava i donju granicu i sedmično ograničenje promjene. Razmotrite trenutni cilj uz stručne smjernice.")}</p>
+            : target.reason === "steady" ? <p>{t("Keep the current target.", "Zadržite trenutni cilj.")}</p> : null}
+    {suggested !== null && !kept && <>
+      <p><strong>{t("Suggested new target:", "Predloženi novi cilj:")} {suggested} kcal/{t("day", "dan")}</strong></p>
+      <p className="muted">{t("Based on your selected goal, with a BMR-based floor, a deficit capped at roughly 1% of bodyweight per week, and a maximum change of 150 kcal/day once every seven days. Apply sets your manual calorie target; protein settings stay unchanged.", "Prema vašem odabranom cilju, uz donju granicu zasnovanu na bazalnom metabolizmu, deficit ograničen na približno 1% tjelesne težine sedmično i promjenu do 150 kcal dnevno jednom u sedam dana. Primjena postavlja ručni kalorijski cilj; postavke proteina ostaju nepromijenjene.")}</p>
+      <div className="row wrap">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void apply()}>{t("Apply", "Primijeni")}</button>
+        <button type="button" className="btn secondary" disabled={busy} onClick={() => setKept(true)}>{t("Keep current", "Zadrži trenutni")}</button>
+      </div>
+    </>}
+    {kept && <p role="status">{t("Current target kept. Nothing changed.", "Trenutni cilj je zadržan. Ništa nije promijenjeno.")}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>;
 }

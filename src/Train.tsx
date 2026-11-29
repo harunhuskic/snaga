@@ -13,13 +13,17 @@ import {
   type ViewProps,
   type WorkoutSession,
   type WorkoutSet,
+  type Routine,
+  type CustomExercise,
+  type Preferences,
+  preferencesSchema,
   sessionSchema,
   tr,
   uid,
   today,
 } from "./domain";
 import {
-  exercises,
+  allExercises,
   exerciseName,
   equipmentName,
   availableExercises,
@@ -43,6 +47,10 @@ import { trainingRank } from "./ranks";
 import PlateCalculator from "./PlateCalculator";
 import SessionRecap, { type RecapData } from "./SessionRecap";
 import { isPersonalRecord } from "./training-features";
+import RoutineBuilder, { CustomExerciseForm, ExercisePicker } from "./RoutineBuilder";
+import { ExerciseHistory } from "./ExerciseHistory";
+import { addedExercise, groupSize, routinePlan, routineSession, sessionRoutine, shouldStartGroupRest, toggleExerciseLink } from "./custom-training";
+import useWorkoutWakeLock from "./useWorkoutWakeLock";
 
 const newSet = emptySet;
 export default function Train({
@@ -78,6 +86,21 @@ export default function Train({
   const completedRest = useRef<number | null>(null);
   const [prBurst, setPrBurst] = useState<{ name: string } | null>(null);
   const [recap, setRecap] = useState<RecapData | null>(null);
+  const [routineEditor, setRoutineEditor] = useState<Routine | null>(null);
+  const [addingExercise, setAddingExercise] = useState(false);
+  const wakeLock = useWorkoutWakeLock(!!draft && !draft.finishedAt);
+  const catalogue = allExercises(state.preferences);
+  const preferences: Preferences = state.preferences ?? {
+    id: "preferences", trainingReminders: false, weighInReminders: false,
+    trainingTime: "18:00", weighInTime: "08:00", weighInDay: 1,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const savePreferences = async (patch: Partial<Preferences>) => {
+    await save("preferences", preferencesSchema.parse({ ...preferences, ...patch }));
+  };
+  const saveCustom = async (exercise: CustomExercise) => {
+    await savePreferences({ customExercises: [...(preferences.customExercises ?? []), exercise] });
+  };
   const serial = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef(draft);
   latest.current = draft;
@@ -115,7 +138,7 @@ export default function Train({
   }, [draft?.id]);
   if (!profile) return null;
   const program = buildProgram(profile, location);
-  const available = availableExercises(profile, draft?.location ?? location);
+  const available = availableExercises(profile, draft?.location ?? location, preferences);
   const update = (next: WorkoutSession) => {
     latest.current = next;
     setDraft(next);
@@ -243,6 +266,9 @@ export default function Train({
         nameBs: plan.exercise.nameBs,
         convention: plan.exercise.convention,
         target: targetFor(plan),
+        min: plan.min,
+        max: plan.max,
+        rest: plan.rest,
         sets: nextProposal(state.workouts, plan, profile.loadIncrement, lang)
           .sets,
         skipped: false,
@@ -290,7 +316,7 @@ export default function Train({
       );
       return;
     }
-    const compatible = availableExercises(profile, location);
+    const compatible = availableExercises(profile, location, preferences);
     const missing = source.exercises.filter(
       (e) =>
         !compatible.some(
@@ -307,7 +333,7 @@ export default function Train({
         )
       )
         return [entry];
-      const original = exercises.find((e) => e.id === entry.exerciseId);
+      const original = catalogue.find((e) => e.id === entry.exerciseId);
       const replacement =
         original &&
         compatible.find(
@@ -332,6 +358,9 @@ export default function Train({
                 rest: 120,
                 rir: 3,
               }),
+              min: replacement.timed ? 20 : 8,
+              max: replacement.timed ? 40 : 12,
+              rest: 120,
               sets: entry.sets.map(() => newSet()),
             },
           ]
@@ -393,6 +422,28 @@ export default function Train({
     } finally {
       setBusy(false);
     }
+  };
+  const startRoutine = async (routine: Routine) => {
+    const active = (draft && !draft.finishedAt ? draft : null) ?? state.workouts.find(session => !session.finishedAt);
+    if (active) {
+      setDraft(active);
+      setError(t("Resume or finish the active workout first.", "Prvo nastavite ili završite aktivni trening."));
+      return;
+    }
+    try {
+      const next = routineSession(routine, preferences, state.workouts, location, profile.loadIncrement, lang);
+      setDraft(next);
+      setDirty(true);
+      setTab("plan");
+      await commitSession(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("Could not start routine.", "Rutina nije pokrenuta."));
+    }
+  };
+  const editSessionRoutine = () => {
+    if (!draft) return;
+    try { setRoutineEditor(sessionRoutine(draft, preferences)); }
+    catch { setError(t("Add at least one available exercise before saving a routine.", "Dodajte najmanje jednu dostupnu vježbu prije spremanja rutine.")); }
   };
   const rest = draft?.restUntil
     ? Math.max(0, Math.ceil((draft.restUntil - now) / 1000))
@@ -486,6 +537,7 @@ export default function Train({
               <Trash2 size={18} />
             </button>
           </div>
+          {!draft.finishedAt && wakeLock.supported && <label className="row training-wake-lock"><input type="checkbox" checked={wakeLock.enabled} onChange={event => wakeLock.setEnabled(event.target.checked)} />{t("Keep screen on", "Zadržite ekran uključenim")}</label>}
           <div className="session-progress">
             <span>{draft.exercises.filter(entry => !entry.skipped).length} {t("exercises", "vježbi")}</span>
             <strong>{draft.exercises.filter(entry => !entry.skipped).reduce((sum, entry) => sum + entry.sets.filter(set => set.done && !set.warmup).length, 0)} / {draft.exercises.filter(entry => !entry.skipped).reduce((sum, entry) => sum + entry.sets.filter(set => !set.warmup).length, 0)} {t("working sets", "radnih serija")}</strong>
@@ -544,20 +596,18 @@ export default function Train({
               </div>
             )}
             {draft.exercises.map((entry, index) => {
-              const exercise = exercises.find((e) => e.id === entry.exerciseId);
+              const exercise = catalogue.find((e) => e.id === entry.exerciseId);
               const previous = previousExercise(
                 state.workouts,
                 draft,
                 entry.exerciseId,
               );
               const plan = buildProgram(profile, draft.location)
-                .flatMap((day) => day.exercises)
-                .find(
-                  (p) =>
-                    p.exercise.id === entry.exerciseId &&
-                    p.exercise.convention === entry.convention &&
-                    targetFor(p) === entry.target,
-                );
+                .flatMap(day => day.exercises)
+                .find(p => p.exercise.id === entry.exerciseId && p.exercise.convention === entry.convention && targetFor(p) === entry.target)
+                ?? (exercise && entry.min !== undefined && entry.max !== undefined && entry.rest !== undefined
+                  ? routinePlan({ exerciseId: exercise.id, sets: entry.sets.filter(set => !set.warmup).length, min: entry.min, max: entry.max, rest: entry.rest }, exercise)
+                  : undefined);
               const proposal =
                 plan &&
                 nextProposal(
@@ -571,10 +621,11 @@ export default function Train({
               const warmups = exercise ? suggestedWarmups(exercise, entry) : [];
               return (
                 <article
-                  className="stack session-exercise"
+                  className={`stack session-exercise ${groupSize(draft.exercises, index) > 1 ? "training-group" : ""}`}
                   key={`${index}-${entry.exerciseId}`}
                   style={{ opacity: entry.skipped ? 0.6 : 1 }}
                 >
+                  {groupSize(draft.exercises, index) > 1 && <p className="eyebrow">{groupSize(draft.exercises, index) === 2 ? t("Superset", "Superserija") : t("Circuit", "Kružni trening")} · {t("Rest after the round", "Odmor nakon kruga")}</p>}
                   <div className="row between">
                     <div>
                       <h3>
@@ -725,6 +776,7 @@ export default function Train({
                               </abbr>
                             </th>
                             <th>{t("Warm-up", "Zagrijavanje")}</th>
+                            <th>{t("Set type", "Vrsta serije")}</th>
                             <th>{t("Done", "Gotovo")}</th>
                             <th>
                               <span className="muted">
@@ -802,6 +854,7 @@ export default function Train({
                                   }
                                 />
                               </td>
+                              <td><select aria-label={`${exerciseName(entry, lang)}, ${t("set type", "vrsta serije")} ${setIndex + 1}`} disabled={!!draft.finishedAt || set.warmup} value={set.type ?? "normal"} onChange={event => updateSet(index, set.id, { type: event.target.value as NonNullable<WorkoutSet["type"]> })}><option value="normal">{t("Normal", "Normalna")}</option><option value="drop">{t("Drop", "Padajuća")}</option><option value="failure">{t("Failure", "Do otkaza")}</option></select></td>
                               <td>
                                 <input
                                   type="checkbox"
@@ -837,17 +890,19 @@ export default function Train({
                                     // Haptic fires with the tick itself: a light tap for a set, a double beat for a PR.
                                     if (done) navigator.vibrate?.(record ? [18, 60, 28] : 10);
                                     if (record) setPrBurst({ name: exerciseName(entry, lang) });
-                                    const seconds = plan?.rest ?? 90;
-                                    if (workingDone) {
+                                    const seconds = entry.rest ?? plan?.rest ?? 90;
+                                    const entries = draft.exercises.map((item, entryIndex) => entryIndex === index
+                                      ? { ...item, sets: item.sets.map(itemSet => itemSet.id === set.id ? { ...itemSet, done } : itemSet) }
+                                      : item);
+                                    const startRest = workingDone && shouldStartGroupRest(entries, index, set.id);
+                                    if (startRest) {
                                       setNow(Date.now());
                                       setRestDuration(seconds);
                                     }
                                     update({
                                       ...draft,
-                                      restUntil: workingDone ? Date.now() + seconds * 1000 : draft.restUntil,
-                                      exercises: draft.exercises.map((item, entryIndex) => entryIndex === index
-                                        ? { ...item, sets: item.sets.map(itemSet => itemSet.id === set.id ? { ...itemSet, done } : itemSet) }
-                                        : item),
+                                      restUntil: startRest ? (seconds > 0 ? Date.now() + seconds * 1000 : null) : workingDone ? null : draft.restUntil,
+                                      exercises: entries,
                                     });
                                   }}
                                 />
@@ -898,13 +953,18 @@ export default function Train({
                           ? t("Restore exercise", "Vrati vježbu")
                           : t("Skip exercise", "Preskoči vježbu")}
                       </button>
+                      {index < draft.exercises.length - 1 && <button className={`chip ${entry.group && entry.group === draft.exercises[index + 1].group ? "active" : ""}`} aria-pressed={!!entry.group && entry.group === draft.exercises[index + 1].group} onClick={() => update({ ...draft, restUntil: null, exercises: toggleExerciseLink(draft.exercises, index) })}>{entry.group && entry.group === draft.exercises[index + 1].group ? t("Unlink from next", "Odvojite od sljedeće") : t("Link with next", "Povežite sa sljedećom")}</button>}
+                      <button className="btn small secondary" onClick={() => {
+                        if (entry.sets.some(set => set.done || set.load || set.reps || set.seconds) && !window.confirm(t("Remove this exercise and its logged sets?", "Ukloniti ovu vježbu i njene zabilježene serije?"))) return;
+                        update({ ...draft, restUntil: null, exercises: draft.exercises.filter((_, i) => i !== index).map(item => ({ ...item, group: undefined })) });
+                      }}>{t("Remove exercise", "Uklonite vježbu")}</button>
                       {exercise && (
                         <label className="field">
                           {t("Substitute", "Zamijeni")}
                           <select
                             value=""
                             onChange={(event) => {
-                              const replacement = exercises.find(
+                              const replacement = catalogue.find(
                                 (e) => e.id === event.target.value,
                               );
                               if (!replacement) return;
@@ -957,6 +1017,8 @@ export default function Train({
                 </article>
               );
             })}
+            {!draft.finishedAt && <button className="btn secondary" disabled={draft.exercises.length >= 30} onClick={() => setAddingExercise(true)}><Plus size={16} />{t("Add exercise", "Dodajte vježbu")}</button>}
+            {draft.finishedAt && <button className="btn secondary" onClick={editSessionRoutine}>{t("Save as routine", "Spremite kao rutinu")}</button>}
             <label className="field">
               {t("Session notes", "Bilješke treninga")}
               <textarea
@@ -976,6 +1038,10 @@ export default function Train({
                 {status || t("Saved session", "Spremljen trening")}
               </p>
               <div className="row">
+                {!draft.finishedAt && <button className="btn secondary" onClick={() => {
+                  if (dirty) { setError(t("Save changes before closing.", "Spremite izmjene prije zatvaranja.")); return; }
+                  setDraft(null);
+                }}>{t("Close", "Zatvorite")}</button>}
                 <button
                   className="btn secondary"
                   onClick={() => void commitSession(draft)}
@@ -1137,6 +1203,27 @@ export default function Train({
               </section>
             ))}
           </div>
+          <section className="panel stack">
+            <div className="panel-head"><div><p className="eyebrow">{t("YOUR WORKOUT, YOUR ORDER", "VAŠ TRENING, VAŠ REDOSLIJED")}</p><h2>{t("My routines", "Moje rutine")}</h2></div></div>
+            <div className="row">
+              <button className="btn secondary" disabled={busy || dirty || (!!draft && !draft.finishedAt)} onClick={async () => {
+                const id = await start({ name: "Empty workout", nameBs: "Prazan trening", exercises: [], missingPull: false, estimatedMinutes: 0 });
+                if (id) setAddingExercise(true);
+              }}>{t("Start empty workout", "Započnite prazan trening")}</button>
+              <button className="btn secondary" onClick={() => setRoutineEditor({ id: uid(), name: "", exercises: [] })}>{t("Create routine", "Kreirajte rutinu")}</button>
+            </div>
+            {!(preferences.routines?.length) && <p className="muted">{t("Build a repeatable workout, or save one after your session.", "Sastavite trening za ponavljanje ili ga spremite nakon treninga.")}</p>}
+            {preferences.routines?.map(routine => <div className="list-item stack" key={routine.id}>
+              <div><h3>{routine.name}</h3><p className="muted">{routine.exercises.length} {t("exercises", "vježbi")} · {routine.exercises.reduce((sum, entry) => sum + entry.sets, 0)} {t("sets", "serija")}</p></div>
+              <div className="row"><button className="btn secondary" disabled={busy || dirty || (!!draft && !draft.finishedAt)} onClick={() => void startRoutine(routine)}><Play size={16} />{t("Start routine", "Započnite rutinu")}</button><button className="btn small" onClick={() => setRoutineEditor(routine)}>{t("Edit", "Uredite")}</button><button className="btn small secondary" disabled={busy} onClick={async () => {
+                if (!window.confirm(t(`Delete routine “${routine.name}”? Your sessions stay saved.`, `Obrisati rutinu „${routine.name}”? Vaši treninzi ostaju spremljeni.`))) return;
+                setBusy(true);
+                try { await savePreferences({ routines: preferences.routines?.filter(item => item.id !== routine.id) }); }
+                catch { setError(t("Could not delete routine. Nothing was removed.", "Rutina nije obrisana. Ništa nije uklonjeno.")); }
+                finally { setBusy(false); }
+              }}>{t("Delete", "Obrišite")}</button></div>
+            </div>)}
+          </section>
           <details className="panel plan-settings">
             <summary>{t("Plan settings ⚙", "Postavke plana ⚙")}</summary>
             <div className="stack">
@@ -1304,14 +1391,12 @@ export default function Train({
             <div>
               <h2>{t("Know the movement.", "Upoznajte pokret.")}</h2>
               <p className="muted">
-                {exercises.length}{" "}
-                {t(
-                  "exercise guides, each with an animated comic demo and technique cues.",
-                  "vodiča za vježbe, svaki s animiranim strip prikazom i uputama za tehniku.",
-                )}
+                {catalogue.length}{" "}
+                {t("exercises, including your custom movements.", "vježbi, uključujući vaše vlastite pokrete.")}
               </p>
             </div>
           </div>
+          <details className="notice"><summary>{t("Create custom exercise", "Kreirajte vlastitu vježbu")}</summary><CustomExerciseForm lang={lang} saveCustom={saveCustom} /></details>
           <div className="form-grid">
             <label className="field">
               {t("Search exercises", "Pretraži vježbe")}
@@ -1344,7 +1429,7 @@ export default function Train({
               </select>
             </label>
           </div>
-          {exercises
+          {catalogue
             .filter(
               (e) =>
                 (equipment === "all" || e.equipment === equipment) &&
@@ -1374,7 +1459,7 @@ export default function Train({
                 </span>
               </button>
             ))}
-          {!exercises.some(
+          {!catalogue.some(
             (e) =>
               (equipment === "all" || e.equipment === equipment) &&
               `${e.name} ${e.nameBs} ${equipmentName(e.equipment, lang)}`
@@ -1539,6 +1624,8 @@ export default function Train({
               lang={lang}
               name={exerciseName(detail, lang)}
             />
+            {detail.id.startsWith("custom:") && <p className="notice">{t("No demo for custom exercises.", "Nema prikaza za vlastite vježbe.")}</p>}
+            <ExerciseHistory workouts={state.workouts} exerciseId={detail.id} lang={lang} />
             {detail.tier && (
               <p className="small-text">
                 <span className={`tier-badge${detail.tier.rank.startsWith("S") ? " top" : ""}`}>
@@ -1586,6 +1673,14 @@ export default function Train({
             )}
         </Sheet>
       )}
+      {addingExercise && draft && !draft.finishedAt && <Sheet labelledBy="add-exercise-title" onClose={() => setAddingExercise(false)} header={dismiss => <div className="panel-head"><h2 id="add-exercise-title">{t("Add exercise", "Dodajte vježbu")}</h2><button className="icon-btn" aria-label={t("Close exercise picker", "Zatvorite izbor vježbi")} onClick={dismiss}><X /></button></div>}>
+        <ExercisePicker catalogue={catalogue} lang={lang} saveCustom={saveCustom} onSelect={exercise => { if (draft.exercises.length >= 30) return; update({ ...draft, exercises: [...draft.exercises, addedExercise(exercise)] }); setAddingExercise(false); }} />
+      </Sheet>}
+      {routineEditor && <RoutineBuilder initial={routineEditor} catalogue={catalogue} lang={lang} saveCustom={saveCustom} onClose={() => setRoutineEditor(null)} onSave={async routine => {
+        const routines = preferences.routines ?? [];
+        await savePreferences({ routines: routines.some(item => item.id === routine.id) ? routines.map(item => item.id === routine.id ? routine : item) : [...routines, routine] });
+        notify(t("Routine saved", "Rutina spremljena"));
+      }} />}
     </div>
   );
 }

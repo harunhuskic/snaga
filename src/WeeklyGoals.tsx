@@ -5,6 +5,7 @@ import { muscleNames } from "./muscles";
 import type { Muscle } from "./muscles";
 import { weeklyVolume } from "./volume";
 import { weeklyChallenges } from "./challenges";
+import MuscleHeatmap from "./MuscleHeatmap";
 
 function currentWeekStart() {
   const monday = new Date();
@@ -47,12 +48,13 @@ export function WeeklyChallenges({ state, lang, compact = false }: Props & { com
 export function WeeklyVolume({ state, lang }: Props) {
   const t = (en: string, bs: string) => tr(lang, en, bs);
   const weekStart = currentWeekStart();
-  const volume = weeklyVolume(state.workouts, weekStart);
+  const volume = weeklyVolume(state.workouts, weekStart, state.preferences);
   const scale = Math.max(30, ...Object.values(volume));
   return <section className="panel stack weekly-volume" id="weekly-volume" aria-labelledby="weekly-volume-title">
     <div><span className="eyebrow">{t("WORKING SETS · MON–SUN", "RADNE SERIJE · PON–NED")} · {weekStart}</span><h2 id="weekly-volume-title">{t("Weekly muscle volume", "Sedmični volumen po mišićima")}</h2></div>
     <p className="muted">{t("10–20 sets per muscle per week: a general hypertrophy guideline from Jeff Nippard-style evidence summaries, not a rule or a personal target. Build gradually within your plan and allow recovery.", "10–20 serija po mišiću sedmično: opća smjernica za hipertrofiju iz pregleda dokaza u stilu Jeffa Nipparda, a ne pravilo ni lični cilj. Napredujte postepeno unutar svog plana i ostavite vrijeme za oporavak.")}</p>
     <p className="small-text">{t("Striped zone = 10–20 sets. Only completed, non-warm-up sets in finished sessions count; each primary muscle gets one set.", "Prugasta zona = 10–20 serija. Broje se samo završene radne serije iz završenih treninga, bez zagrijavanja; svaki primarni mišić dobija jednu seriju.")}</p>
+    <MuscleHeatmap volume={volume} lang={lang} />
     <ul className="volume-list">
       {(Object.keys(muscleNames) as Muscle[]).map(muscle => {
         const sets = volume[muscle];

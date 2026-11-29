@@ -1,4 +1,4 @@
-import { type Profile, type Lang, type WorkoutSession, tr } from "./domain";
+import { type Preferences, type Profile, type Lang, type WorkoutSession, tr } from "./domain";
 import { videoGuides } from "./video-guides";
 
 export type Pattern =
@@ -571,6 +571,26 @@ export const exercises: Exercise[] = [
     },
   }),
 );
+export function allExercises(preferences?: Pick<Preferences, "customExercises"> | null): Exercise[] {
+  const custom = preferences?.customExercises;
+  if (!custom?.length) return exercises;
+  return [...exercises, ...custom.map((entry): Exercise => ({
+    ...entry,
+    nameBs: entry.nameBs || entry.name,
+    cue: "Your custom exercise. Use a setup and technique you know.",
+    cueBs: "Vaša vlastita vježba. Koristite poznatu postavku i tehniku.",
+    auto: false,
+    convention: entry.timed
+      ? "Seconds; 0 reps and kg / Sekunde; 0 ponavljanja i kg"
+      : entry.equipment === "dumbbells"
+        ? "kg per dumbbell; reps per side / kg po bučici; ponavljanja po strani"
+        : entry.equipment === "barbell"
+          ? "Total kg including bar / Ukupno kg sa šipkom"
+          : entry.equipment === "machines"
+            ? "Displayed machine kg / kg prikazani na spravi"
+            : "kg = 0; reps per side / kg = 0; ponavljanja po strani",
+  }))];
+}
 export const exerciseName = (
   exercise: Pick<Exercise, "name" | "nameBs">,
   lang: Lang,
@@ -586,11 +606,12 @@ export const equipmentName = (value: Exercise["equipment"], lang: Lang) =>
 export function availableExercises(
   profile: Profile,
   location: Profile["location"],
+  preferences?: Pick<Preferences, "customExercises"> | null,
 ) {
   const equipment =
     (location === "home" ? profile.homeEquipment : profile.gymEquipment) ??
     profile.equipment;
-  return exercises.filter(
+  return allExercises(preferences).filter(
     (e) =>
       (e.equipment === "bodyweight" || equipment.includes(e.equipment)) &&
       (location === "gym" || e.equipment !== "machines"),

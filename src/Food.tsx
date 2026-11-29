@@ -36,6 +36,9 @@ import { reviewEntries, isDayComplete } from "./weekly-review";
 import { useTabIndicator } from "./fluid-ui";
 import { MealSuggestionCard, RecipeIdeas } from "./MealSuggestions";
 import { nextMeal, suggestMeals, type MealSuggestion } from "./meal-suggest";
+import { AdaptiveEnergyCard } from "./WeeklyCheckIn";
+import { importedRecipeSchema, matchIngredient, type ImportedRecipe } from "./recipe-import";
+import Sheet from "./Sheet";
 
 const meals = ["breakfast", "lunch", "dinner", "snack"] as const;
 const macroKeys = ["calories", "protein", "carbs", "fat", "fibre"] as const;
@@ -116,10 +119,18 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
     id: string;
     name: string;
     cookedGrams: string;
+    sourceUrl?: string;
     ingredients: { food: FoodItem; grams: string }[];
   } | null>(null);
   const [ingredient, setIngredient] = useState("");
   const [ingredientGrams, setIngredientGrams] = useState("100");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importUrl, setImportUrl] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [imported, setImported] = useState<ImportedRecipe | null>(null);
+  const [importRows, setImportRows] = useState<{ line: string; foodId: string; grams: string; skip: boolean; approximate: boolean }[]>([]);
+  const importRequest = useRef<AbortController | null>(null);
   const [barcode, setBarcode] = useState("");
   const [camera, setCamera] = useState(false);
   const [lookup, setLookup] = useState(false);
@@ -129,6 +140,8 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   const request = useRef<AbortController | null>(null);
   const lock = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => importRequest.current?.abort(), []);
+  useEffect(() => { if (recipe) document.getElementById("recipe-editor")?.scrollIntoView({ block: "start" }); }, [recipe?.id]);
   useEffect(() => {
     if (draft) document.getElementById("food-editor")?.scrollIntoView({ block: "start" });
   }, [draft?.id]);
@@ -259,14 +272,17 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
   async function saveRecipe(event: FormEvent) {
     event.preventDefault();
     if (!recipe) return;
+    const mapped = importRows.filter(row => !row.skip);
+    if (mapped.some(row => !catalogue.some(food => food.id === row.foodId) || !Number.isFinite(numeric(row.grams)) || numeric(row.grams) <= 0 || numeric(row.grams) > 10000))
+      return validation(t("Choose a food and valid grams for each imported ingredient, or explicitly skip it.", "Odaberite namirnicu i ispravnu masu za svaki uvezeni sastojak ili ga izričito preskočite."));
     const parsed = recipeSchema.safeParse({
       ...recipe,
       name: recipe.name.trim(),
       cookedGrams: numeric(recipe.cookedGrams),
-      ingredients: recipe.ingredients.map((item) => ({
-        food: item.food,
-        grams: numeric(item.grams),
-      })),
+      ingredients: [
+        ...recipe.ingredients.map(item => ({ food: item.food, grams: numeric(item.grams) })),
+        ...mapped.map(row => ({ food: catalogue.find(food => food.id === row.foodId), grams: numeric(row.grams) })),
+      ],
     });
     if (!parsed.success)
       return validation(
@@ -287,8 +303,11 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         () => save("recipe", parsed.data),
         t("Recipe saved", "Recept spremljen"),
       )
-    )
+    ) {
       setRecipe(null);
+      setImported(null);
+      setImportRows([]);
+    }
   }
   async function copyPrevious() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
@@ -441,6 +460,46 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
         setLookup(false);
         request.current = null;
       }
+    }
+  }
+  async function importRecipe(event: FormEvent) {
+    event.preventDefault();
+    if (importBusy) return;
+    let source: URL;
+    try {
+      source = new URL(importUrl);
+      if (source.protocol !== "https:" || source.username || source.password) throw new Error();
+    } catch {
+      setImportError(t("Enter a valid HTTPS recipe link.", "Unesite ispravnu HTTPS poveznicu recepta."));
+      return;
+    }
+    const controller = new AbortController();
+    importRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    setImportBusy(true);
+    setImportError("");
+    try {
+      const response = await fetch(`/api/import-recipe?url=${encodeURIComponent(source.href)}`, { signal: controller.signal });
+      if (!response.headers.get("content-type")?.includes("application/json"))
+        throw new Error(t("Recipe import needs the deployed Vercel API (or vercel dev). Vite dev alone cannot serve /api.", "Uvoz recepata zahtijeva objavljeni Vercel API (ili vercel dev). Sam Vite dev ne podržava /api."));
+      const data: unknown = await response.json();
+      if (!response.ok) throw new Error(t("The site could not be imported. It may block access, exceed the size/time limit, or lack supported recipe data. Try another link or enter the recipe manually.", "Stranicu nije moguće uvesti. Možda blokira pristup, prelazi ograničenje veličine/vremena ili nema podržane podatke recepta. Pokušajte drugu poveznicu ili unesite recept ručno."));
+      const parsed = importedRecipeSchema.parse(data);
+      setImported(parsed);
+      setImportRows(parsed.recipeIngredient.map(line => {
+        const match = matchIngredient(line, catalogue);
+        return { line, foodId: match.food?.id ?? "", grams: match.grams === null ? "" : String(match.grams), skip: false, approximate: match.approximate };
+      }));
+      setRecipe({ id: uid(), name: parsed.name, sourceUrl: source.href, cookedGrams: "", ingredients: [] });
+      setError("");
+      setImportOpen(false);
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setImportError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : t("Network unavailable. Nothing was saved. Try again or enter the recipe manually. In local development use vercel dev, not Vite alone.", "Mreža nije dostupna. Ništa nije spremljeno. Pokušajte ponovo ili unesite recept ručno. Pri lokalnom razvoju koristite vercel dev, ne samo Vite."));
+      else setImportError(t("Import timed out or was cancelled. Nothing was saved.", "Uvoz je istekao ili je otkazan. Ništa nije spremljeno."));
+    } finally {
+      window.clearTimeout(timer);
+      if (importRequest.current === controller) { setImportBusy(false); importRequest.current = null; }
     }
   }
   const beginLog = (food: FoodItem) => {
@@ -651,6 +710,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
       )}
       {tab === "diary" && (
         <>
+          <div className="panel"><AdaptiveEnergyCard state={state} lang={lang} save={save} notify={notify} /></div>
           <section className="panel stack meal-suggestions" aria-label={t("Meal suggestions", "Prijedlozi obroka")}>
             <div>
               <p className="eyebrow">{t("A little inspiration", "Malo inspiracije")} · {date}</p>
@@ -1187,14 +1247,11 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               <h2>{t("Your repeat favourites", "Jela kojima se vraćaš")}</h2>
               <button
                 className="btn primary"
-                onClick={() =>
-                  setRecipe({
-                    id: uid(),
-                    name: "",
-                    cookedGrams: "",
-                    ingredients: [],
-                  })
-                }
+                onClick={() => {
+                  setImported(null);
+                  setImportRows([]);
+                  setRecipe({ id: uid(), name: "", cookedGrams: "", ingredients: [] });
+                }}
               >
                 <Plus size={16} />
                 {t("Create recipe", "Novi recept")}
@@ -1206,6 +1263,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 "Spremite svoja jela. Izvažite cijelo gotovo jelo; voda mijenja masu, ne ukupne makronutrijente. Sastojci se spremaju kao snimci podataka.",
               )}
             </p>
+            <button type="button" className="btn secondary" onClick={() => { setImportError(""); setImportOpen(true); }}>{t("Import from link", "Uvezi s poveznice")}</button>
             {state.recipes.length === 0 && (
               <p className="empty">
                 {t(
@@ -1222,6 +1280,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                     {n(item.cookedGrams)} g · {n(recipeFood(item).calories)}{" "}
                     kcal / 100 g
                   </p>
+                  {item.sourceUrl?.startsWith("https://") && <a className="text-button recipe-source" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{t("Recipe source", "Izvor recepta")} ↗</a>}
                 </div>
                 <div className="row">
                   <button
@@ -1249,16 +1308,15 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   <button
                     className="icon-btn"
                     aria-label={t("Edit recipe", "Uredi recept")}
-                    onClick={() =>
+                    onClick={() => {
+                      setImported(null);
+                      setImportRows([]);
                       setRecipe({
                         ...item,
                         cookedGrams: String(item.cookedGrams),
-                        ingredients: item.ingredients.map((row) => ({
-                          ...row,
-                          grams: String(row.grams),
-                        })),
-                      })
-                    }
+                        ingredients: item.ingredients.map(row => ({ ...row, grams: String(row.grams) })),
+                      });
+                    }}
                   >
                     <Pencil size={16} />
                   </button>
@@ -1284,8 +1342,16 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
               </div>
             ))}
           </section>
+          {importOpen && <Sheet labelledBy="recipe-import-title" onClose={() => { importRequest.current?.abort(); setImportOpen(false); }} header={dismiss => <div className="panel-head"><h2 id="recipe-import-title">{t("Import from link", "Uvezi s poveznice")}</h2><button type="button" className="btn secondary" onClick={dismiss}>{t("Close", "Zatvori")}</button></div>}>
+            <form className="stack" onSubmit={importRecipe}>
+              <p className="muted">{t("Only importing sends this public link to our server and the recipe website. Nothing is saved until you review and save. Do not use private or signed links.", "Tek uvoz šalje ovu javnu poveznicu našem serveru i stranici recepta. Ništa se ne sprema dok ne provjerite i spremite. Ne koristite privatne ili potpisane poveznice.")}</p>
+              <label className="field">{t("Public recipe URL (HTTPS)", "Javna poveznica recepta (HTTPS)")}<input type="url" required maxLength={2048} value={importUrl} disabled={importBusy} onChange={event => setImportUrl(event.target.value)} /></label>
+              <button className="btn primary" disabled={importBusy}>{importBusy ? t("Importing…", "Uvoz…") : t("Preview recipe", "Pregledaj recept")}</button>
+              {importError && <p className="error" role="alert">{importError}</p>}
+            </form>
+          </Sheet>}
           {recipe && (
-            <form className="panel stack" onSubmit={saveRecipe}>
+            <form className="panel stack" id="recipe-editor" onSubmit={saveRecipe}>
               <h2>{t("Recipe editor", "Uredi recept")}</h2>
               <div className="form-grid">
                 <label className="field">
@@ -1314,6 +1380,23 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                   />
                 </label>
               </div>
+              {recipe.sourceUrl?.startsWith("https://") && <a className="text-button recipe-source" href={recipe.sourceUrl} target="_blank" rel="noopener noreferrer">{t("Recipe source", "Izvor recepta")} ↗</a>}
+              {imported && <section className="stack recipe-import-preview">
+                <h3>{t("Review imported ingredients", "Provjerite uvezene sastojke")}</h3>
+                <p>{t("Original servings / yield:", "Izvorne porcije / količina:")} {imported.recipeYield || t("Not provided", "Nije navedeno")} {imported.totalTime && ` · ${imported.totalTime}`}</p>
+                <p className="notice">{t("Matches and volume/piece conversions are estimates. Verify every food, raw/cooked state and weight. Unknown conversions stay blank. Skipping ingredients makes nutrition incomplete. Weigh the final cooked batch above; servings alone do not determine grams.", "Povezivanja i pretvaranja zapremine/komada su procjene. Provjerite svaku namirnicu, sirovo/kuhano stanje i masu. Nepoznata pretvaranja ostaju prazna. Preskakanje sastojaka čini nutritivne podatke nepotpunim. Gore unesite izmjerenu masu gotovog jela; broj porcija ne određuje grame.")}</p>
+                {importRows.map((row, index) => <div key={index} className={`stack recipe-import-row ${!row.skip && (!row.foodId || !row.grams) ? "unmatched" : ""}`}>
+                  <strong>{row.line}</strong>
+                  {!row.skip && (!row.foodId || !row.grams) && <span className="notice">{t("Needs your choice or grams", "Potreban je vaš odabir ili masa")}</span>}
+                  {row.approximate && row.grams && <small>{t("Approximate conversion — verify weight", "Približno pretvaranje — provjerite masu")}</small>}
+                  <div className="form-grid">
+                    <label className="field">{t("Mapped food", "Povezana namirnica")}<select disabled={row.skip} required={!row.skip} value={row.foodId} onChange={event => setImportRows(rows => rows.map((entry, i) => i === index ? { ...entry, foodId: event.target.value } : entry))}><option value="">{t("Choose food", "Odaberite namirnicu")}</option>{catalogue.map(food => <option key={food.id} value={food.id}>{foodName(food, lang)}</option>)}</select></label>
+                    <label className="field">{t("Grams", "Grami")}<input type="number" min="0.1" max="10000" step="any" disabled={row.skip} required={!row.skip} value={row.grams} onChange={event => setImportRows(rows => rows.map((entry, i) => i === index ? { ...entry, grams: event.target.value } : entry))} /></label>
+                  </div>
+                  <label className="row"><input type="checkbox" checked={row.skip} onChange={event => setImportRows(rows => rows.map((entry, i) => i === index ? { ...entry, skip: event.target.checked } : entry))} />{t("Skip this ingredient", "Preskoči ovaj sastojak")}</label>
+                </div>)}
+                {imported.recipeInstructions.length > 0 && <details><summary>{t("Original instructions", "Izvorne upute")}</summary><ol>{imported.recipeInstructions.map((step, index) => <li key={index}>{step}</li>)}</ol></details>}
+              </section>}
               <div className="form-grid">
                 <label className="field">
                   {t(
@@ -1432,7 +1515,7 @@ export default function Food({ state, lang, save, remove, notify }: ViewProps) {
                 <button
                   type="button"
                   className="btn secondary"
-                  onClick={() => setRecipe(null)}
+                  onClick={() => { setRecipe(null); setImported(null); setImportRows([]); }}
                 >
                   {t("Cancel", "Otkaži")}
                 </button>

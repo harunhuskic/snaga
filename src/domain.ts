@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { muscleNames, type Muscle } from "./muscles";
 
 export type Lang = "en" | "bs";
 export const tr = (lang: Lang, en: string, bs: string) =>
@@ -86,6 +87,7 @@ export const recipeSchema = z.object({
   id,
   name: z.string().min(1).max(150),
   cookedGrams: finite.positive().max(100000),
+  sourceUrl: z.string().url().max(2048).optional(),
   ingredients: z
     .array(z.object({ food: foodSchema, grams: finite.positive().max(10000) }))
     .min(1)
@@ -107,6 +109,7 @@ export const setSchema = z.object({
   seconds: finite.min(0).max(7200),
   rir: finite.min(0).max(10).nullable(),
   warmup: z.boolean(),
+  type: z.enum(["normal", "drop", "failure"]).optional(),
   done: z.boolean(),
 });
 export type WorkoutSet = z.infer<typeof setSchema>;
@@ -119,6 +122,7 @@ export const sessionSchema = z.object({
   finishedAt: z.string().nullable(),
   notes: z.string().max(3000),
   restUntil: finite.nullable(),
+  routineId: id.optional(),
   exercises: z
     .array(
       z.object({
@@ -129,6 +133,10 @@ export const sessionSchema = z.object({
         target: z.string().max(150),
         sets: z.array(setSchema).max(30),
         skipped: z.boolean(),
+        group: id.optional(),
+        min: finite.int().min(1).max(7200).optional(),
+        max: finite.int().min(1).max(7200).optional(),
+        rest: finite.int().min(0).max(3600).optional(),
       }),
     )
     .max(30),
@@ -198,8 +206,33 @@ export const checkInSchema = z.object({
   accepted: z.boolean(),
 });
 export type CheckIn = z.infer<typeof checkInSchema>;
+export const customExerciseSchema = z.object({
+  id: id.refine((value) => value.startsWith("custom:")),
+  name: z.string().trim().min(1).max(150),
+  nameBs: z.string().trim().max(150).optional(),
+  equipment: z.enum(["bodyweight", "dumbbells", "barbell", "bands", "machines"]),
+  pattern: z.enum(["squat", "hinge", "push", "pull", "shoulders", "arms", "calves", "core"]),
+  muscles: z.array(z.enum(Object.keys(muscleNames) as [Muscle, ...Muscle[]])).min(1).max(10),
+  timed: z.boolean(),
+});
+export type CustomExercise = z.infer<typeof customExerciseSchema>;
+export const routineSchema = z.object({
+  id,
+  name: z.string().trim().min(1).max(150),
+  exercises: z.array(z.object({
+    exerciseId: id,
+    sets: finite.int().min(1).max(30),
+    min: finite.int().min(1).max(7200),
+    max: finite.int().min(1).max(7200),
+    rest: finite.int().min(0).max(3600),
+    group: id.optional(),
+  }).refine((entry) => entry.max >= entry.min, { message: "Maximum must not be below minimum" })).min(1).max(30),
+});
+export type Routine = z.infer<typeof routineSchema>;
 export const preferencesSchema = z.object({
   id: z.literal("preferences"),
+  customExercises: z.array(customExerciseSchema).max(300).optional(),
+  routines: z.array(routineSchema).max(100).optional(),
   trainingReminders: z.boolean(),
   weighInReminders: z.boolean(),
   trainingTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),

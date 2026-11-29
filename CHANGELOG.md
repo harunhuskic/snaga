@@ -27,6 +27,13 @@
 - Food diary now opens with "Suggested for {meal}": three diet- and allergy-safe recipe ideas sized to the remaining day (capped at one normal meal share), with one-tap logging, recipe method, ingredients and source link; a filterable Recipe ideas browser; and a Today strip with the next meal idea. Weekly plans choose breakfasts/mains by recipe type, so Bosnian and new recipes now appear.
 - Added 15 researched recipes (Coolinarika classics such as pileći paprikaš, ćufte and prebranac; BBC Good Food–inspired high-protein staples), written in our own words with attribution; nutrition derived from built-in ingredients.
 - Clearer screens: Today leads with one "Today's workout" card and compact nutrition/week/weight tiles (one shared weekly counter); Train → Plan shows workouts first with settings and rules folded away and plain prescriptions ("stop 2 reps short" instead of RIR); Progress is split into Body / Strength / Week tabs; one primary button per screen.
+- Build your own training: empty workouts with an exercise picker, saved routines (create, edit, start, save a session as a routine) and custom exercises with their own muscles; supersets/circuits with round-aware rest; Normal/Drop/Failure set types; optional keep-screen-awake during workouts.
+- Exercise guides show history: best weight, estimated 1RM (Epley), best volume, rep records, a dependency-free trend chart and past sessions.
+- Progress adds a front/back muscle heatmap, week streaks (planned days, with a gentle one-day option) and monthly/yearly recaps.
+- Adaptive calories: estimated expenditure from complete diary days and the weight trend, with confidence, safe clamps (≥1,200 kcal, ≤~1%/week loss, ±150 kcal/week) and explicit Apply/Keep.
+- Recipe import from a link: a Vercel function reads schema.org Recipe data (https only, private-address and DNS checks, 5 s / 2 MB limits); ingredients are matched to the food catalogue with an editable preview.
+- Friends (opt-in, account required): handles, friend requests, feed of explicitly shared workout summaries, likes, a consistency leaderboard, block and report. Requires `supabase/social.sql`.
+- Clear passwordless "Create account or log in" choice on the first screen and an Account card in Settings.
 
 ## 0.2.0 — 2026-11-26
 

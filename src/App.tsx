@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Upload,
   Utensils,
+  Users,
   X,
 } from "lucide-react";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -51,15 +52,18 @@ import { buildProgram } from "./exercises";
 import { weeklyChallenges } from "./challenges";
 import { TodayMealSuggestion } from "./MealSuggestions";
 import { useTabIndicator } from "./fluid-ui";
+import Friends from "./Friends";
+import Recaps, { WeekStreak } from "./Recaps";
 
-type Tab = "today" | "train" | "food" | "progress" | "settings";
-const tabNames = ["today", "train", "food", "progress", "settings"] as const;
+type Tab = "today" | "train" | "food" | "progress" | "settings" | "friends";
+const tabNames = ["today", "train", "food", "progress", "settings", "friends"] as const;
 const tabIcons = {
   today: Home,
   train: Dumbbell,
   food: Utensils,
   progress: TrendingUp,
   settings: SettingsIcon,
+  friends: Users,
 };
 function Today({
   state,
@@ -127,6 +131,10 @@ function Today({
           <small className="muted">{latestWeight?.date ?? t("From your profile", "Iz vašeg profila")}</small>
           <button className="text-button" onClick={() => setTab("progress")}>+ {t("Add weigh-in", "Dodajte mjerenje")}</button>
         </section>
+      </div>
+      <div className="row between wrap today-social-strip">
+        <WeekStreak workouts={state.workouts} plannedDays={p.days} lang={lang} compact />
+        <a className="text-button" href="#friends" onClick={() => setTab("friends")}><Users size={16} aria-hidden="true" />{t("Friends", "Prijatelji")}</a>
       </div>
       <TodayMealSuggestion state={state} lang={lang} />
       <a className="today-rank-link" href="#progress" onClick={() => setTab("progress")}><RankCard workouts={state.workouts} lang={lang} compact /></a>
@@ -244,6 +252,7 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
           </p>
         </div>
       </div>
+      <a className="text-button progress-friends-link" href="#friends"><Users size={17} aria-hidden="true" />{t("Friends · share on your terms", "Prijatelji · dijelite po svom izboru")}</a>
       <nav ref={progressTabs} className="tabs fluid-tabs" aria-label={t("Progress sections", "Odjeljci napretka")}>
         {(["body", "strength", "week"] as const).map(key => <button key={key} className={`chip ${section === key ? "active" : ""}`} aria-pressed={section === key} onClick={() => setSection(key)}>
           {key === "body" ? t("Body", "Tijelo") : key === "strength" ? t("Strength", "Snaga") : t("Week", "Sedmica")}
@@ -558,6 +567,8 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
       </div>
       <div className="progress-section" hidden={section !== "week"}>
       <RankCard workouts={state.workouts} lang={lang} />
+      <WeekStreak workouts={state.workouts} plannedDays={state.profile?.days ?? 1} lang={lang} />
+      <Recaps workouts={state.workouts} lang={lang} preferences={state.preferences} />
       <WeeklyChallenges state={state} lang={lang} />
       <section id="weekly-review" aria-label={t("Weekly review", "Sedmični pregled")}>
         <WeeklyCheckIn state={state} lang={lang} save={save} remove={remove} notify={notify} />
@@ -659,7 +670,7 @@ function SettingsView({
       </div>
       <nav className="section-links" aria-label={t("Settings sections", "Odjeljci postavki")}>
         {[
-          ["cloud-settings", t("Sync", "Sinhronizacija")],
+          ["cloud-settings", t("Account", "Račun")],
           ["backup-settings", t("Backups", "Kopije")],
           ["phone-settings", t("Install on phone", "Instaliraj na telefon")],
           ["privacy-settings", t("Privacy", "Privatnost")],
@@ -696,7 +707,7 @@ function SettingsView({
         </section>
         <section className="panel">
           <div className="panel-head">
-            <h2 id="cloud-settings">{t("Cloud sync", "Sinhronizacija")}</h2>
+            <h2 id="cloud-settings">{t("Account", "Račun")}</h2>
             <Cloud size={19} />
           </div>
           {!store.cloud.configured ? (
@@ -720,6 +731,7 @@ function SettingsView({
                 <strong>{store.cloud.userEmail}</strong>
               </p>
               <p className="muted">
+                {({ local: t("Saved on this browser", "Sačuvano u pregledniku"), offline: t("Offline · saved locally", "Bez mreže · lokalno sačuvano"), syncing: t("Syncing…", "Sinhronizacija…"), synced: t("Synced", "Sinhronizovano"), conflict: t("Sync needs attention", "Provjerite sinhronizaciju"), error: t("Sync error", "Greška sinhronizacije") })[store.status]} ·{" "}
                 {store.cloud.pending}{" "}
                 {t("pending changes", "izmjena na čekanju")}
               </p>
@@ -743,7 +755,7 @@ function SettingsView({
                   }
                 >
                   <LogOut size={16} />
-                  {t("Sign out", "Odjavi se")}
+                  {t("Log out", "Odjavite se")}
                 </button>
               </div>
               <button
@@ -769,6 +781,7 @@ function SettingsView({
             </>
           ) : (
             <>
+              <h3>{t("Create account / Log in — no password needed", "Kreirajte račun / Prijavite se — bez lozinke")}</h3>
               <form
                 className="stack"
                 onSubmit={(e) => {
@@ -787,8 +800,8 @@ function SettingsView({
               >
                 <p className="muted">
                   {t(
-                    "Sign in with an email link or code. Guest logs are not uploaded without your explicit import.",
-                    "Prijavi se putem e-mail linka ili koda. Lokalni unosi se ne šalju bez tvog izričitog uvoza.",
+                    "Your email link creates an account on first use, or logs you in if you already have one. No password needed. Guest logs are not uploaded without your explicit import.",
+                    "E-mail link kreira račun pri prvoj upotrebi ili vas prijavljuje na postojeći račun. Lozinka nije potrebna. Lokalni unosi se ne šalju bez vašeg izričitog uvoza.",
                   )}
                 </p>
                 <label className="field">
@@ -1082,6 +1095,7 @@ function FitnessApp() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginCodeSent, setLoginCodeSent] = useState(false);
   const [loginPending, setLoginPending] = useState(false);
+  const [continueWithoutAccount, setContinueWithoutAccount] = useState(false);
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
@@ -1119,6 +1133,7 @@ function FitnessApp() {
     food: t("Food", "Hrana"),
     progress: t("Progress", "Napredak"),
     settings: t("Settings", "Postavke"),
+    friends: t("Friends", "Prijatelji"),
   };
   if (store.storageFailed)
     return (
@@ -1157,9 +1172,9 @@ function FitnessApp() {
       <>
         {!store.state.profile &&
           !store.cloud.userEmail &&
-          store.cloud.configured && (
+          store.cloud.configured && !continueWithoutAccount && (
             <form
-              className="account-import row wrap"
+              className="account-import panel stack account-choice"
               onSubmit={async (event) => {
                 event.preventDefault();
                 setLoginPending(true);
@@ -1182,9 +1197,11 @@ function FitnessApp() {
                 }
               }}
             >
-              <strong>
-                {t("Already have a journal?", "Već imaš dnevnik?")}
-              </strong>
+              <div className="language-switch" aria-label={t("Language", "Jezik")}>
+                {(["en", "bs"] as const).map(language => <button key={language} type="button" aria-pressed={lang === language} className={lang === language ? "selected" : ""} onClick={() => setLang(language)}>{language === "en" ? "English" : "Bosanski"}</button>)}
+              </div>
+              <h2>{t("Create account or log in", "Kreirajte račun ili se prijavite")}</h2>
+              <p>{t("One email link, no password. Your first sign-in creates your account; the same flow logs you back in.", "Jedan e-mail link, bez lozinke. Prva prijava kreira vaš račun; isti postupak vas prijavljuje i ubuduće.")}</p>
               <label className="field">
                 Email
                 <input
@@ -1200,6 +1217,8 @@ function FitnessApp() {
                   ? t("Sending…", "Slanje…")
                   : t("Send sign-in link", "Pošalji link za prijavu")}
               </button>
+              <button type="button" className="btn secondary" onClick={() => setContinueWithoutAccount(true)}>{t("Continue without account", "Nastavite bez računa")}</button>
+              <p className="muted small-text">{t("Without an account, your journal stays on this device. You can create an account later in Settings.", "Bez računa vaš dnevnik ostaje na ovom uređaju. Račun možete kreirati kasnije u Postavkama.")}</p>
             </form>
           )}
         {!store.state.profile && !store.cloud.userEmail && loginCodeSent && (
@@ -1258,7 +1277,7 @@ function FitnessApp() {
             </div>
           </section>
         )}
-        <Onboarding
+        {(store.state.profile || store.cloud.userEmail || !store.cloud.configured || continueWithoutAccount) && <Onboarding
           scope={store.cloud.userEmail ?? "guest"}
           onRestore={store.importBackup}
           profile={store.state.profile}
@@ -1270,7 +1289,7 @@ function FitnessApp() {
             setEditing(false);
             setTab("today");
           }}
-        />
+        />}
       </>
     );
   const props: ViewProps = {
@@ -1418,6 +1437,8 @@ function FitnessApp() {
             <FoodView {...props} />
           ) : tab === "progress" ? (
             <Progress {...props} photoOwner={store.cloud.userId ?? "guest"} />
+          ) : tab === "friends" ? (
+            <Friends lang={lang} cloud={store.cloud} />
           ) : (
             <SettingsView
               store={store}
@@ -1447,7 +1468,7 @@ function FitnessApp() {
         className="bottom-nav"
         aria-label={t("Mobile navigation", "Mobilna navigacija")}
       >
-        {tabNames.map((key) => {
+        {tabNames.filter(key => key !== "friends").map((key) => {
           const Icon = tabIcons[key];
           return (
             <a

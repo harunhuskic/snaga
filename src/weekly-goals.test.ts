@@ -42,6 +42,15 @@ describe("weekly muscle volume", () => {
     expect(weeklyVolume(["2026-12-27", "2026-12-28", "2027-01-03", "2027-01-04"].map(date => workout(date)), "2026-12-28").quads).toBe(2);
     expect(Object.values(weeklyVolume([], weekStart)).every(sets => sets === 0)).toBe(true);
   });
+  it("counts custom exercise muscles alongside built-in muscles", () => {
+    const custom = workout(weekStart);
+    custom.exercises[0].exerciseId = "custom:row";
+    const volume = weeklyVolume([custom, workout(weekStart)], weekStart, { customExercises: [{ id: "custom:row", name: "My row", equipment: "dumbbells", pattern: "pull", muscles: ["back", "biceps"], timed: false }] });
+    expect(volume.back).toBe(1);
+    expect(volume.biceps).toBe(1);
+    expect(volume.quads).toBe(1);
+    expect(volume.chest).toBe(0);
+  });
 });
 
 describe("weekly challenges", () => {
