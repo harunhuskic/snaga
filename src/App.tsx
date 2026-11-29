@@ -567,6 +567,52 @@ function Progress({ state, lang, save, remove, notify, photoOwner }: ViewProps &
   );
 }
 
+/** Second step of email sign-in: type the emailed code. Installed iPhone apps can't open the link themselves. */
+function SignInCode({ email, lang, verify }: { email: string; lang: Lang; verify: (email: string, code: string) => Promise<void> }) {
+  const t = (en: string, bs: string) => tr(lang, en, bs);
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="stack compact sign-in-code"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setPending(true);
+        setError("");
+        try {
+          await verify(email, code);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      <label className="field">
+        {t("Or type the code from the email", "Ili upišite kod iz e-maila")}
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6,10}"
+          required
+          value={code}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+        />
+      </label>
+      <small className="muted">
+        {t(
+          "Using Snaga from your home screen? Type the code here instead of tapping the link.",
+          "Koristite Snagu s početnog ekrana? Upišite kod ovdje umjesto da otvarate link.",
+        )}
+      </small>
+      <button className="btn secondary" disabled={pending}>
+        {pending ? t("Checking…", "Provjera…") : t("Sign in with code", "Prijavite se kodom")}
+      </button>
+      {error && <p role="alert" className="error">{error}</p>}
+    </form>
+  );
+}
 function SettingsView({
   store,
   lang,
@@ -580,6 +626,7 @@ function SettingsView({
 }) {
   const t = (en: string, bs: string) => tr(lang, en, bs);
   const [email, setEmail] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   async function act(task: () => Promise<void>) {
@@ -721,41 +768,45 @@ function SettingsView({
               </button>
             </>
           ) : (
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void act(async () => {
-                  await store.cloud.signIn(email);
-                  setMessage(
-                    t(
-                      "Check your email for a private sign-in link.",
-                      "Provjeri e-mail za privatni link za prijavu.",
-                    ),
-                  );
-                });
-              }}
-            >
-              <p className="muted">
-                {t(
-                  "Sign in with an email link. Guest logs are not uploaded without your explicit import.",
-                  "Prijavi se putem e-mail linka. Lokalni unosi se ne šalju bez tvog izričitog uvoza.",
-                )}
-              </p>
-              <label className="field">
-                Email
-                <input
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <button className="btn primary" disabled={busy}>
-                {t("Send sign-in link", "Pošalji link za prijavu")}
-              </button>
-            </form>
+            <>
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act(async () => {
+                    await store.cloud.signIn(email);
+                    setCodeSent(true);
+                    setMessage(
+                      t(
+                        "Check your email for a private sign-in link and code.",
+                        "Provjeri e-mail za privatni link i kod za prijavu.",
+                      ),
+                    );
+                  });
+                }}
+              >
+                <p className="muted">
+                  {t(
+                    "Sign in with an email link or code. Guest logs are not uploaded without your explicit import.",
+                    "Prijavi se putem e-mail linka ili koda. Lokalni unosi se ne šalju bez tvog izričitog uvoza.",
+                  )}
+                </p>
+                <label className="field">
+                  Email
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
+                <button className="btn primary" disabled={busy}>
+                  {t("Send sign-in link", "Pošalji link za prijavu")}
+                </button>
+              </form>
+              {codeSent && <SignInCode email={email} lang={lang} verify={store.cloud.verifyCode} />}
+            </>
           )}
           {store.cloud.conflicts.map((c) => (
             <div className="notice stack" key={c.key}>
@@ -1029,6 +1080,7 @@ function FitnessApp() {
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
+  const [loginCodeSent, setLoginCodeSent] = useState(false);
   const [loginPending, setLoginPending] = useState(false);
   const {
     needRefresh: [needRefresh],
@@ -1114,6 +1166,7 @@ function FitnessApp() {
                 setToast("");
                 try {
                   await store.cloud.signIn(loginEmail);
+                  setLoginCodeSent(true);
                   setToast(
                     t(
                       "Check your email for the sign-in link.",
@@ -1149,6 +1202,11 @@ function FitnessApp() {
               </button>
             </form>
           )}
+        {!store.state.profile && !store.cloud.userEmail && loginCodeSent && (
+          <div className="account-import">
+            <SignInCode email={loginEmail} lang={lang} verify={store.cloud.verifyCode} />
+          </div>
+        )}
         {!store.state.profile && (store.error || toast) && (
           <div className="notice account-import" role="status">
             {store.error || toast}

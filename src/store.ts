@@ -49,6 +49,8 @@ export interface FitnessStore {
     pending: number;
     conflicts: Array<{ key: string; label: string }>;
     signIn: (email: string) => Promise<void>;
+    /** Completes sign-in with the emailed one-time code (needed inside installed iPhone apps, which can't receive the link). */
+    verifyCode: (email: string, code: string) => Promise<void>;
     signOut: () => Promise<void>;
     sync: () => Promise<void>;
     resolveConflict: (key: string, keep: "local" | "remote") => Promise<void>;
@@ -720,6 +722,30 @@ export function createStore(): StoreController {
               emailRedirectTo:
                 window.location.origin + window.location.pathname,
             },
+          });
+          if (error) throw error;
+          publish({ error: null });
+        }),
+      verifyCode: (email, code) =>
+        run(async () => {
+          if (!client)
+            throw new Error(
+              "Cloud is not configured. / Oblak nije konfigurisan.",
+            );
+          const parsed = z
+            .object({
+              email: z.string().trim().email(),
+              code: z.string().trim().regex(/^\d{6,10}$/),
+            })
+            .safeParse({ email, code });
+          if (!parsed.success)
+            throw new Error(
+              "Enter your email and the code from the email (6–10 digits). / Unesi e-mail i kod iz e-maila (6–10 cifara).",
+            );
+          const { error } = await client.auth.verifyOtp({
+            email: parsed.data.email,
+            token: parsed.data.code,
+            type: "email",
           });
           if (error) throw error;
           publish({ error: null });
