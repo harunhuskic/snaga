@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { extractRecipe, safeRecipeUrl } from "../src/recipe-import";
 
+// Edge functions are bundled, so the shared parser in ../src resolves without Node ESM extension rules.
+export const config = { runtime: "edge" };
+
 const limit = 2 * 1024 * 1024;
 const dohAnswer = z.object({ Answer: z.array(z.object({ type: z.number(), data: z.string() })).optional() });
 
